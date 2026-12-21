@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TAU, RADIUS, FRAME_COUNTS, gap } from './flight.mjs';
 import fondo from '../../public/vuela3000-2/shaders/vuelapelucas-fondo.frag';
 import tunnel from './tunnel.frag';
-import { flyers } from '../../public/vuela3000-2/img/vuelapelucas/manifest.json';
 
 const originalPalette = fondo.slice(fondo.indexOf('vec3 pamiColor'), fondo.indexOf('void main'));
 const { PI, sin, cos } = Math;
@@ -40,7 +39,11 @@ export async function createWorld(canvas) {
   backdrop.frustumCulled = false;
   backdrop.renderOrder = -100;
   const loader = new GLTFLoader();
-  const [ship, pieces] = await Promise.all(['NaveVP','VuelaSculta'].map(name => loader.loadAsync('../models/' + name + '.glb')));
+  const [ship, pieces, atlas] = await Promise.all([
+    loader.loadAsync('../models/NaveVP.glb'),
+    loader.loadAsync('../models/VuelaSculta.glb'),
+    new T.TextureLoader().loadAsync('flyers.webp')
+  ]);
   const hemisphere = new T.HemisphereLight(0xfff8fe, 0x9483fe, 1.87);
   scene.add(hemisphere);
   const key = new T.DirectionalLight(0xfff9e9, 2.05);
@@ -165,39 +168,29 @@ export async function createWorld(canvas) {
     }
   }
 
-  // Paneles físicos intercalados a lo largo del túnel. Las texturas se cargan
-  // progresivamente y se limitan a 384 px para que entren en teléfonos.
+  // Una textura compartida por todos los paneles, con UV por flyer.
+  const {cols,aspects,padding} = __FLYER_ATLAS__;
+  atlas.colorSpace = T.SRGBColorSpace;
+  atlas.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  const art = aspects.map((aspect, i)=>{
+    const geometry = plane.clone();
+    const uv = geometry.getAttribute('uv');
+    for (let j=0;j<uv.count;j++) {
+      const x = (i%cols + padding + uv.getX(j)*(1-2*padding))/cols;
+      const y = (cols-1-Math.floor(i/cols) + padding + uv.getY(j)*(1-2*padding))/cols;
+      uv.setXY(j,x,y);
+    }
+    return {geometry,aspect};
+  });
   const panels = Array.from({length:18}, (_,i)=>{
     const pivot = group(scene);
     const border = mesh(pivot,plane,new T.MeshBasicMaterial({transparent:true,color:paint[i%6],depthWrite:false}));
-    const poster = mesh(pivot,plane,new T.MeshBasicMaterial({transparent:true,depthWrite:false}));
+    const poster = mesh(pivot,plane,new T.MeshBasicMaterial({map:atlas,transparent:true,depthWrite:false}));
     poster.position.z=.03;
     poster.renderOrder=2;
     pivot.visible=false;
     return {pivot,poster,border};
   });
-  const art = [];
-  let index = 0;
-  async function loadPosters() {
-    while (index < flyers.length) {
-      const src = flyers[index++];
-      try {
-        const img = new Image();
-        img.src = '../vuela3000-2/'+src;
-        await img.decode();
-        const aspect = img.naturalWidth / img.naturalHeight;
-        const cv = document.createElement('canvas');
-        cv.width = Math.round(384*Math.min(1,aspect));
-        cv.height = Math.round(384*Math.min(1,1/aspect));
-        cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
-        const tex = new T.CanvasTexture(cv);
-        tex.colorSpace = T.SRGBColorSpace;
-        tex.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
-        art.push({tex,aspect});
-      } catch { /* Una foto faltante no interrumpe el vuelo. */ }
-    }
-  }
-  for(let i=0;i<3;i++) loadPosters();
   function drawPosters(scroll,roll,menu) {
     if (!art.length) return;
     panels.forEach(({pivot,poster,border},i)=>{
@@ -208,12 +201,10 @@ export async function createWorld(canvas) {
       const alpha = T.MathUtils.smoothstep(z,-27,-8) * (1-T.MathUtils.smoothstep(z,5,10));
       pivot.visible = alpha>.01;
       if (!pivot.visible) return;
-      const pictureIndex = T.MathUtils.euclideanModulo(i+cycle*panels.length,flyers.length);
+      const pictureIndex = T.MathUtils.euclideanModulo(i+cycle*panels.length,art.length);
       const pic = art[pictureIndex];
-      if (!pic) {pivot.visible=false;return;}
-      if (!poster.material.map || (poster.material.map!==pic.tex && alpha<.18)) {
-        poster.material.map = pic.tex;
-        poster.material.needsUpdate = true;
+      if (poster.geometry!==pic.geometry) {
+        poster.geometry = pic.geometry;
         const h = Math.min(6, 4.5/pic.aspect);
         poster.scale.set(h*pic.aspect,h,1);
         border.scale.set(h*pic.aspect+.24,h+.24,1);
