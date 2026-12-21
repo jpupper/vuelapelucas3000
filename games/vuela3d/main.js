@@ -21,7 +21,22 @@ const scores = () => standard() ? online : practice;
 let podio=scores();
 let world, flight, mode = 'cargando', screenTime = 0, pending = 0;
 let messageUntil = 0, initials, mood = '', lastHud = '', lastScore = -1;
-let holdingU = null;
+let hold=null;
+function cancelHold() {
+  hold=null;
+  $('exitHint').firstElementChild.style.transform='scaleX(0)';
+}
+function input(id,delta=1) {
+  if (mode!=='ranking') press(delta);
+  if ((mode==='nombre' || mode==='ranking') && !hold) hold={id,start:performance.now()};
+}
+function release(id) {
+  if (hold?.id!==id) return;
+  const elapsed=performance.now()-hold.start;
+  cancelHold();
+  if (elapsed>=1000) show('inicio');
+  else if (mode==='ranking') press();
+}
 const animations = {
   inicio: ['anistart',3,5,'PNG'], gameover: ['anifinal',24,11],
   victoria: ['win',8,5,'PNG'], nombre: ['ranking/nombre',20,10], ranking: ['ranking/podio',20,10]
@@ -42,7 +57,8 @@ function animate() {
   if (image.src !== frame.src && frame.naturalWidth) image.src = frame.src;
 }
 function show(page) {
-  holdingU = null;
+  cancelHold();
+  $('exitHint').hidden=page!=='nombre' && page!=='ranking';
   $(mode).hidden = true;
   mode = page;
   screenTime = 0;
@@ -205,24 +221,23 @@ document.addEventListener('fullscreenchange',()=>{
 document.addEventListener('pointerdown',e=>{
   if (panel.active || e.button || !e.isPrimary || e.target.closest('button,a')) return;
   e.preventDefault();
-  press();
+  input(e.pointerId);
 });
+addEventListener('pointerup',e=>release(e.pointerId));
+addEventListener('pointercancel',cancelHold);
 document.addEventListener('keydown',e=>{
   if (e.ctrlKey || e.altKey || e.metaKey) return;
-  if (panel.handle(e)) {holdingU=null;return;}
+  if (panel.handle(e)) {cancelHold();return;}
   if ((e.code==='Enter' || e.code==='Space') && e.target.closest('button:focus-visible,a:focus-visible')) return;
   const action = ['Space','Enter','KeyB','KeyU','PageDown','PageUp'].includes(e.code);
   if (!action && !['KeyI','Escape'].includes(e.code)) return;
   e.preventDefault();
   if (e.repeat) return;
-  if (action) {
-    if (mode==='nombre' && e.code==='KeyU') holdingU=performance.now();
-    press(e.code==='PageUp' ? -1 : 1);
-  }
+  if (action) input(e.code,e.code==='PageUp' ? -1 : 1);
   else pause();
 });
-addEventListener('keyup',e=>{if (e.code==='KeyU') holdingU=null;});
-addEventListener('blur',()=>{holdingU=null;});
+addEventListener('keyup',e=>release(e.code));
+addEventListener('blur',cancelHold);
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden && mode==='juego') pause();
   if (audio.ctx && audio.unlocked) {
@@ -240,6 +255,11 @@ function frame(now) {
     return;
   }
   screenTime += dt;
+  if (hold) {
+    const progress=(performance.now()-hold.start)/1000;
+    $('exitHint').firstElementChild.style.transform='scaleX('+Math.min(1,progress)+')';
+    if (progress>=1) show('inicio');
+  }
   if (mode==='juego') {
     pending+=dt;
     while (pending>=1/120 && flight.lives>0) {
@@ -249,9 +269,7 @@ function frame(now) {
     hud();
     if (flight.lives<=0) finish();
   } else if (mode==='nombre') {
-    if (holdingU!==null && performance.now()-holdingU>=1000) {
-      show('inicio');
-    } else if (initials.tick(dt)) {
+    if (!hold && initials.tick(dt)) {
       const end=initials.index===3;
       audio.playLetterLock(end);
       if (end) ranking({name:initials.letters.join(''),score:flight.score});

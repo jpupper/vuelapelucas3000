@@ -164,3 +164,8 @@ h2{font-size:clamp(24px,6.6vmin,90px);color:var(--sun);text-shadow:0 .08em var(-
 @media(max-width:650px) and (min-height:511px){
   .preview #space{transform:translateY(-34.5dvh)}
 }
+
+#exitHint{position:absolute;top:calc(50% + var(--s)/2 + 6px);left:50%;transform:translateX(-50%);font-size:clamp(13px,2.3vmin,25px);white-space:nowrap;background:var(--ink);padding:.45em .7em}
+#exitHint span{display:block;height:4px;margin-top:5px;background:var(--sun);transform-origin:left;transform:scaleX(0)}
+
+@media(max-height:610px){#exitHint{top:auto;bottom:0;padding:2px 6px;font-size:12px}}
