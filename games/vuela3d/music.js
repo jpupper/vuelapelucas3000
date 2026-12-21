@@ -304,6 +304,17 @@ export function createAudio(cfg) {
     }
   }
 
+  function duckMusic(amount = 0.25, holdSec = 0.7, releaseSec = 0.5) {
+    if (!ctx || !musicGain) return;
+    const now = ctx.currentTime;
+    const base = clamp(cfg.musicVolume ?? 0.68, 0, 1.5) * (menuMode ? 0.72 : 1.0);
+    musicGain.gain.cancelScheduledValues(now);
+    musicGain.gain.setValueAtTime(musicGain.gain.value, now);
+    musicGain.gain.linearRampToValueAtTime(base * amount, now + 0.04);
+    musicGain.gain.setValueAtTime(base * amount, now + holdSec);
+    musicGain.gain.linearRampToValueAtTime(base, now + holdSec + releaseSec);
+  }
+
   function playWigPop() {
     const lvl = canPlay('wigPop');
     if (!lvl) return;
@@ -318,94 +329,152 @@ export function createAudio(cfg) {
     const now = ctx.currentTime;
     const pitch = WIG_SCALE[wigStreak];
 
-    const pop = ctx.createOscillator();
-    const popG = ctx.createGain();
-    pop.type = 'sine';
-    pop.frequency.setValueAtTime(300, now);
-    pop.frequency.exponentialRampToValueAtTime(980, now + 0.072);
-    popG.gain.setValueAtTime(0.0001, now);
-    popG.gain.linearRampToValueAtTime(0.17 * lvl, now + 0.008);
-    popG.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
-    pop.connect(popG);
-    popG.connect(sfxGain);
-    pop.start(now);
-    pop.stop(now + 0.12);
+    // 1) "BOING-POP!" elástico tipo cartoon/arcade cuando sale volando la peluca
+    const boing = ctx.createOscillator();
+    const boingG = ctx.createGain();
+    boing.type = 'sine';
+    boing.frequency.setValueAtTime(240, now);
+    boing.frequency.exponentialRampToValueAtTime(720, now + 0.055);
+    boing.frequency.exponentialRampToValueAtTime(1180, now + 0.115);
+    boingG.gain.setValueAtTime(0.0001, now);
+    boingG.gain.linearRampToValueAtTime(0.24 * lvl, now + 0.008);
+    boingG.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+    boing.connect(boingG);
+    boingG.connect(sfxGain);
+    boing.start(now);
+    boing.stop(now + 0.15);
 
-    [pitch, pitch * 1.25].forEach((f, idx) => {
-      const t = now + 0.02 + idx * 0.018;
+    // 2) Soplido de aire / "fwoosh" de la peluca saliendo disparada
+    if (noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = noiseBuffer;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(900, now);
+      f.frequency.exponentialRampToValueAtTime(4200, now + 0.09);
+      f.Q.value = 1.9;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.09 * lvl, now + 0.014);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+      n.connect(f);
+      f.connect(ng);
+      ng.connect(sfxGain);
+      n.start(now, Math.random(), 0.12);
+    }
+
+    // 3) Destello chiptune brillante ascendente (3 notas rápidas según la racha)
+    [pitch, pitch * 1.25, pitch * 1.5].forEach((f, idx) => {
+      const t = now + 0.018 + idx * 0.028;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = idx === 0 ? 'square' : 'triangle';
+      o.type = idx === 2 ? 'triangle' : 'square';
       o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 1.03, t + 0.14);
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(3400, t);
-      flt.frequency.exponentialRampToValueAtTime(1000, t + 0.22);
+      flt.frequency.setValueAtTime(4200, t);
+      flt.frequency.exponentialRampToValueAtTime(1400, t + 0.24);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime((idx === 0 ? 0.11 : 0.09) * lvl, t + 0.007);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.25);
+      g.gain.linearRampToValueAtTime((idx === 2 ? 0.14 : 0.11) * lvl, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (idx === 2 ? 0.28 : 0.18));
       o.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.27);
+      o.stop(t + 0.30);
     });
   }
 
+  // Explosión arcade épica al destruir un policía (escudo o peluca x2)
   function playBlast() {
     const lvl = canPlay('bomba');
     if (!lvl) return;
     const now = ctx.currentTime;
 
+    // 1) Golpe sub-grave con patada inicial bien contundente
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(165, now);
-    sub.frequency.exponentialRampToValueAtTime(34, now + 0.34);
+    sub.frequency.setValueAtTime(240, now);
+    sub.frequency.exponentialRampToValueAtTime(68, now + 0.08);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.44);
     subG.gain.setValueAtTime(0.0001, now);
-    subG.gain.linearRampToValueAtTime(0.36 * lvl, now + 0.008);
-    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    subG.gain.linearRampToValueAtTime(0.46 * lvl, now + 0.006);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     sub.connect(subG);
     subG.connect(sfxGain);
     sub.start(now);
-    sub.stop(now + 0.40);
+    sub.stop(now + 0.50);
 
+    // 2) Estallido crujiente de doble capa (cuerpo grave + chispas agudas)
     if (noiseBuffer) {
-      const n = ctx.createBufferSource();
-      n.buffer = noiseBuffer;
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.setValueAtTime(2800, now);
-      f.frequency.exponentialRampToValueAtTime(220, now + 0.32);
-      const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.24 * lvl, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-      n.connect(f);
-      f.connect(ng);
-      ng.connect(sfxGain);
-      n.start(now, Math.random() * 0.8, 0.36);
+      const n1 = ctx.createBufferSource();
+      n1.buffer = noiseBuffer;
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'lowpass';
+      f1.frequency.setValueAtTime(3400, now);
+      f1.frequency.exponentialRampToValueAtTime(150, now + 0.44);
+      f1.Q.value = 1.6;
+      const ng1 = ctx.createGain();
+      ng1.gain.setValueAtTime(0.32 * lvl, now);
+      ng1.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      n1.connect(f1);
+      f1.connect(ng1);
+      ng1.connect(sfxGain);
+      n1.start(now, Math.random() * 0.6, 0.48);
+
+      const n2 = ctx.createBufferSource();
+      n2.buffer = noiseBuffer;
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.setValueAtTime(2800, now + 0.02);
+      f2.frequency.exponentialRampToValueAtTime(900, now + 0.24);
+      f2.Q.value = 2.4;
+      const ng2 = ctx.createGain();
+      ng2.gain.setValueAtTime(0.18 * lvl, now + 0.02);
+      ng2.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      n2.connect(f2);
+      f2.connect(ng2);
+      ng2.connect(sfxGain);
+      n2.start(now + 0.02, Math.random() * 0.6, 0.28);
     }
 
-    [523.25, 659.25, 783.99, 1046.50].forEach((fr, i) => {
-      const t = now + 0.025 + i * 0.024;
+    // 3) Mini sirena policial que "muere" cayendo al instante del impacto
+    const siren = ctx.createOscillator();
+    const sirenG = ctx.createGain();
+    siren.type = 'sawtooth';
+    siren.frequency.setValueAtTime(920, now);
+    siren.frequency.exponentialRampToValueAtTime(140, now + 0.16);
+    sirenG.gain.setValueAtTime(0.0001, now);
+    sirenG.gain.linearRampToValueAtTime(0.11 * lvl, now + 0.008);
+    sirenG.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+    siren.connect(sirenG);
+    sirenG.connect(sfxGain);
+    siren.start(now);
+    siren.stop(now + 0.18);
+
+    // 4) Remate triunfal chiptune (+200!)
+    [523.25, 659.25, 783.99, 1046.50, 1318.51].forEach((fr, i) => {
+      const t = now + 0.04 + i * 0.028;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
       o.type = 'square';
       o.frequency.setValueAtTime(fr, t);
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(3600, t);
-      flt.frequency.exponentialRampToValueAtTime(1200, t + 0.28);
+      flt.frequency.setValueAtTime(4200, t);
+      flt.frequency.exponentialRampToValueAtTime(1500, t + 0.30);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.095 * lvl, t + 0.009);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.30);
+      g.gain.linearRampToValueAtTime(0.105 * lvl, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (i === 4 ? 0.42 : 0.24));
       o.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.33);
+      o.stop(t + 0.45);
     });
   }
 
@@ -671,30 +740,145 @@ export function createAudio(cfg) {
     });
   }
 
+  // Game Over expresivo arcade: caída cromática con vibrato, sub dramático y ducking de música
   function playGameOver() {
     const lvl = canPlay('gameOver');
     if (!lvl) return;
     const now = ctx.currentTime;
-    [523.25, 493.88, 440.00, 392.00, 261.63].forEach((f, idx) => {
-      const t = now + idx * 0.11;
-      const o = ctx.createOscillator();
+    duckMusic(0.22, 1.05, 0.6);
+
+    // Impacto inicial + bajada de potencia tipo consola apagándose
+    const drop = ctx.createOscillator();
+    const dropG = ctx.createGain();
+    drop.type = 'sawtooth';
+    drop.frequency.setValueAtTime(220, now);
+    drop.frequency.exponentialRampToValueAtTime(48, now + 0.36);
+    const dropF = ctx.createBiquadFilter();
+    dropF.type = 'lowpass';
+    dropF.frequency.setValueAtTime(1100, now);
+    dropF.frequency.exponentialRampToValueAtTime(140, now + 0.38);
+    dropG.gain.setValueAtTime(0.22 * lvl, now);
+    dropG.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+    drop.connect(dropF);
+    dropF.connect(dropG);
+    dropG.connect(sfxGain);
+    drop.start(now);
+    drop.stop(now + 0.42);
+
+    // Frase arcade descendente clásica con nota final larga y caída de tono (wah-wah-waaaah)
+    const phrase = [
+      { f: 523.25, t: 0.08, d: 0.16, bend: 0.98 },
+      { f: 493.88, t: 0.24, d: 0.16, bend: 0.98 },
+      { f: 466.16, t: 0.40, d: 0.16, bend: 0.97 },
+      { f: 440.00, t: 0.56, d: 0.20, bend: 0.96 },
+      { f: 392.00, t: 0.78, d: 0.68, bend: 0.78 }
+    ];
+    phrase.forEach(({ f, t: off, d, bend }, i) => {
+      const t = now + off;
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = 'square';
-      o.frequency.setValueAtTime(f, t);
-      o.frequency.exponentialRampToValueAtTime(f * 0.93, t + 0.28);
+      o1.type = 'square';
+      o2.type = 'triangle';
+      o1.frequency.setValueAtTime(f, t);
+      o1.frequency.exponentialRampToValueAtTime(f * bend, t + d);
+      o2.frequency.setValueAtTime(f * 0.5, t);
+      o2.frequency.exponentialRampToValueAtTime(f * 0.5 * bend, t + d);
+
+      // Vibrato en la nota final larga
+      if (i === phrase.length - 1) {
+        const lfo = ctx.createOscillator();
+        const lfoG = ctx.createGain();
+        lfo.frequency.value = 6.2;
+        lfoG.gain.value = 9;
+        lfo.connect(lfoG);
+        lfoG.connect(o1.frequency);
+        lfo.start(t);
+        lfo.stop(t + d + 0.05);
+      }
+
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(2000, t);
-      flt.frequency.exponentialRampToValueAtTime(600, t + 0.32);
+      flt.frequency.setValueAtTime(2400, t);
+      flt.frequency.exponentialRampToValueAtTime(520, t + d);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11 * lvl, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + (idx === 4 ? 0.50 : 0.25));
-      o.connect(flt);
+      g.gain.linearRampToValueAtTime(0.14 * lvl, t + 0.015);
+      g.gain.setValueAtTime(0.11 * lvl, t + d * 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + d + 0.06);
+
+      o1.connect(flt);
+      o2.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
+      o1.start(t);
+      o2.start(t);
+      o1.stop(t + d + 0.08);
+      o2.stop(t + d + 0.08);
+    });
+  }
+
+  // Fanfarria triunfal de victoria al entrar al Ranking / Top 10 / Victoria
+  function playRankingVictory() {
+    const lvl = canPlay('gameStart');
+    if (!lvl) return;
+    const now = ctx.currentTime;
+    duckMusic(0.32, 1.15, 0.55);
+
+    // Melodía triunfal estilo podio arcade: ta-ta-ta-TAAA · ta-TAAAAAA!
+    const melody = [
+      { f: 523.25, t: 0.00, d: 0.11 }, // C5
+      { f: 659.25, t: 0.10, d: 0.11 }, // E5
+      { f: 783.99, t: 0.20, d: 0.11 }, // G5
+      { f: 1046.50, t: 0.31, d: 0.24 }, // C6
+      { f: 783.99, t: 0.56, d: 0.12 }, // G5
+      { f: 1046.50, t: 0.69, d: 0.65 }  // C6 final brillante
+    ];
+    melody.forEach(({ f, t: off, d }, i) => {
+      const t = now + off;
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o1.type = 'square';
+      o2.type = 'sawtooth';
+      o1.frequency.setValueAtTime(f, t);
+      o2.frequency.setValueAtTime(f * 0.5, t);
+      o2.detune.setValueAtTime(4, t);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(1600, t);
+      flt.frequency.exponentialRampToValueAtTime(4600, t + 0.035);
+      flt.frequency.exponentialRampToValueAtTime(2200, t + d);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime((i === melody.length - 1 ? 0.15 : 0.12) * lvl, t + 0.01);
+      g.gain.setValueAtTime(0.11 * lvl, t + d * 0.65);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + d + 0.08);
+      o1.connect(flt);
+      o2.connect(flt);
+      flt.connect(g);
+      g.connect(sfxGain);
+      g.connect(delayNode);
+      o1.start(t);
+      o2.start(t);
+      o1.stop(t + d + 0.10);
+      o2.stop(t + d + 0.10);
+    });
+
+    // Acorde de celebración brillante sobre el remate final (C6 + E6 + G6)
+    [1046.50, 1318.51, 1567.98].forEach((f, idx) => {
+      const t = now + 0.69 + idx * 0.025;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.095 * lvl, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.72);
+      o.connect(g);
+      g.connect(sfxGain);
+      g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.54);
+      o.stop(t + 0.75);
     });
   }
 
@@ -714,6 +898,7 @@ export function createAudio(cfg) {
     playPowerup,
     playLetterChange,
     playLetterLock,
-    playGameOver
+    playGameOver,
+    playRankingVictory
   };
 }

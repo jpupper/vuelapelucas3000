@@ -34,23 +34,36 @@ function limit(req,res,next) {
   next();
 }
 
-// El identificador anónimo de instalación viaja en el cuerpo, nunca en una URL.
-router.post('/juegos/3d/config/cargar',limit,async(req,res)=>{
-  const {profile}=req.body||{};
-  if (!uuid(profile)) return res.sendStatus(400);
+// Configuración global compartida: al guardar desde la página se aplica a todos los visitantes.
+const GLOBAL_SETTINGS_ID = 'global';
+async function readGlobalSettings() {
+  const globalDoc = await Settings.findById(GLOBAL_SETTINGS_ID).lean();
+  if (globalDoc) return globalDoc;
+  return Settings.findOne().sort({ updatedAt: -1 }).lean();
+}
+
+router.get('/juegos/3d/config', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
-    const record=await Settings.findById(profile).lean();
-    res.set('Cache-Control','no-store').json({settings:record ? encode(record.settings) : null});
+    const record = await readGlobalSettings();
+    res.json({ settings: record ? encode(record.settings) : null });
   } catch { res.sendStatus(503); }
 });
-router.post('/juegos/3d/config',limit,async(req,res)=>{
-  const {profile,settings}=req.body||{};
-  if (!uuid(profile) || !settings || JSON.stringify(settings).length>8192) return res.sendStatus(400);
-  const clean=decode(settings);
+router.post('/juegos/3d/config/cargar', limit, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const record = await readGlobalSettings();
+    res.json({ settings: record ? encode(record.settings) : null });
+  } catch { res.sendStatus(503); }
+});
+router.post('/juegos/3d/config', limit, async (req, res) => {
+  const { settings } = req.body || {};
+  if (!settings || JSON.stringify(settings).length > 8192) return res.sendStatus(400);
+  const clean = decode(settings);
   if (!clean || Object.values(encode(clean)).includes(undefined)) return res.sendStatus(400);
   try {
-    await Settings.updateOne({_id:profile},{$set:{settings:clean}},{upsert:true});
-    res.json({saved:true});
+    await Settings.updateOne({ _id: GLOBAL_SETTINGS_ID }, { $set: { settings: clean } }, { upsert: true });
+    res.json({ saved: true, scope: 'global' });
   } catch { res.sendStatus(503); }
 });
 

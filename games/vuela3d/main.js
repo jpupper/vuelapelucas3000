@@ -136,8 +136,10 @@ function launch() {
 }
 function finish() {
   $('total').textContent = flight.score + ' PTS';
-  show(flight.score>=10000 ? 'victoria' : 'gameover');
-  audio.playGameOver();
+  const won = flight.score >= 10000;
+  show(won ? 'victoria' : 'gameover');
+  if (won) audio.playRankingVictory();
+  else audio.playGameOver();
   podio.sync();
 }
 function listScores() {
@@ -153,6 +155,7 @@ function listScores() {
 }
 function ranking(entry) {
   show('ranking');
+  if (entry) audio.playRankingVictory();
   podio.sync(entry).then(listScores);
   listScores();
   $('status').textContent = entry ? 'GUARDANDO...' : 'CARGANDO...';
@@ -176,6 +179,7 @@ function press(delta = 1) {
       if (podio.qualifies(flight.score)) {
         initials = new Initials();
         show('nombre');
+        audio.playRankingVictory();
         drawLetters();
       } else ranking();
       break;
@@ -269,8 +273,8 @@ function frame(now) {
   } else if (mode==='nombre') {
     if (!hold && initials.tick(dt)) {
       const end=initials.index===3;
-      audio.playLetterLock(end);
       if (end) ranking({name:initials.letters.join(''),score:flight.score});
+      else audio.playLetterLock(false);
     }
     if (mode==='nombre') drawLetters();
   }

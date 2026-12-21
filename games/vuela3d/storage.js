@@ -1,5 +1,4 @@
 const api=new window.VuelaPodio('3d').url.replace(/ranking$/,'config');
-const profileKey='vuela.3d.profile';
 const pendingKey='vuela.3d.pending';
 function read(key) {
   try {return localStorage.getItem(key);} catch {return null;}
@@ -18,21 +17,29 @@ function makeId() {
     return (c === 'x' ? r : (r & 3 | 8)).toString(16);
   });
 }
-const profile=read(profileKey)||makeId();
-const durable=write(profileKey,profile);
 let timer, queue=Promise.resolve();
 function notice(text) {
   const label=document.getElementById('syncState');
+  if (!label) return;
   label.textContent=text;
   clearTimeout(timer);
-  timer=setTimeout(()=>label.textContent='',3400);
+  timer=setTimeout(()=>label.textContent='',3600);
 }
-async function request(path,body) {
+async function postSettings(settings) {
   const ctrl=new AbortController();
-  const timeout=setTimeout(()=>ctrl.abort(),path?3500:6500);
+  const timeout=setTimeout(()=>ctrl.abort(),6500);
   try {
-    const res=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({profile,...body}),signal:ctrl.signal,keepalive:true,cache:'no-store'});
+    const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({settings}),signal:ctrl.signal,keepalive:true,cache:'no-store'});
+    if (!res.ok) throw Error('Configuración '+res.status);
+    return await res.json();
+  } finally {clearTimeout(timeout);}
+}
+async function fetchGlobalSettings() {
+  const ctrl=new AbortController();
+  const timeout=setTimeout(()=>ctrl.abort(),4500);
+  try {
+    const res=await fetch(api,{method:'GET',signal:ctrl.signal,cache:'no-store'});
     if (!res.ok) throw Error('Configuración '+res.status);
     return await res.json();
   } finally {clearTimeout(timeout);}
@@ -40,13 +47,13 @@ async function request(path,body) {
 export function saveSettings(settings,cached) {
   const data=JSON.stringify(settings);
   write(pendingKey,data);
-  notice('Guardando ajustes…');
+  notice('Guardando ajustes globales…');
   queue=queue.then(async()=>{
     try {
-      const result=await request('',{settings});
+      const result=await postSettings(settings);
       if (!result.saved) throw Error();
       if (read(pendingKey)===data) write(pendingKey,null);
-      notice(durable ? 'Ajustes guardados en el servidor' : 'Guardado en el servidor. El navegador no conserva el perfil.');
+      notice('Ajustes guardados para todos en el servidor');
     } catch {
       notice(cached ? 'Copia local guardada · Sincronización pendiente' : 'No se pudo guardar. Volvé a intentarlo.');
     }
@@ -60,8 +67,9 @@ function retry() {
   }
 }
 export async function loadSettings() {
-  if (retry()) return;
-  try {return (await request('/cargar',{})).settings;} catch {return null;}
+  const pending=retry();
+  if (pending) await pending;
+  try {return (await fetchGlobalSettings()).settings;} catch {return null;}
 }
 addEventListener('online',retry);
 
