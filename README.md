@@ -2,6 +2,29 @@
 
 Sitio oficial de Vuelapelucas 3000 (encuentro de artistas, Victorica, La Pampa).
 
+## Juegos del Vuela
+
+La sección `#juegos` conserva el enlace externo al clásico y suma dos ediciones independientes.
+
+| Edición | Carpeta pública | Control |
+| --- | --- | --- |
+| VUELA 3000 2 | `public/vuela3000-2/` | Tocá varias veces para ganar altura. |
+| VUELA 3000 3D | `public/vuela3000-3d/` | Tocá una vez para invertir el giro. Las marcas en la órbita indican dónde van a llegar las cabezas y las mejoras. |
+
+Se puede usar U, espacio, B, AvPág, clic o pantalla táctil. I pausa el vuelo. En el podio, cada toque cambia una letra y dos segundos sin tocar la confirman. Mantener U durante un segundo en la carga de iniciales vuelve al inicio. Cada juego guarda su propio top 10 en MongoDB en `{BASE_PATH}/api/juegos/{2|3d}/ranking` con GET y POST. El servidor controla el formato, orden y frecuencia de envíos. El puntaje proviene del navegador.
+
+La copia local completa del proyecto de origen está en `vuelagame/`, fuera de Git y del hosting. La adaptación publicada de la segunda edición carga su configuración estática y guarda la personalización del panel P sólo en el navegador. No se publican el servidor independiente, sus archivos de puntajes ni los scripts de Windows.
+
+### Desarrollo y modelos
+
+Con Node y MongoDB, ejecutar `npm ci` y `npm start`. El servidor sirve ambos juegos desde la raíz y bajo el prefijo de la aplicación. Los artefactos compilados están incluidos.
+
+- `npm run vuela:modelos` procesa las grillas de los PNG de la segunda edición con [Sculta](https://github.com/wrong-nebula/sculta). Genera los archivos intermedios en `node_modules/.cache/vuela-sculta/` y 49 mallas con textura de paleta en `public/models/VuelaSculta.glb`. El archivo `NaveVP.glb` se usa directamente.
+- `npm run vuela:build` compila la simulación, escenas de Three.js y shader de `games/vuela3d/`. Repetir al cambiar esos archivos, la configuración, el manifest de flyers o el shader de fondo 2D.
+- `npm run test:vuela` prueba la física, las mejoras, las iniciales y los modelos.
+
+La tercera edición usa WebGL 2. Comparte con la segunda el motor de sonido, las animaciones del podio y del final, la fuente, los dibujos y los flyers. Un combo cada 3000 puntos da una vida hasta el máximo. A partir de 10000 puntos se muestra la victoria al terminar la partida. En el despliegue deben mantenerse los dos directorios, `js/vuela-podio.js`, las dos imágenes de `img/juegos/` y ambos GLB. Conservar los cambios propios de la portada del hosting al insertar las tarjetas.
+
 - Frontend: `public/` (estático: `index.html`, `hospedajes.html`, `anotate.html`, CSS y JS).
 - Backend: `server.js` (Express + Mongo, API de inscripciones en `routes/`).
 - Deploy del frontend: FTP Ferozo → `FTP_REMOTE_BASE` del `.env`

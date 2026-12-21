@@ -5,7 +5,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "vuela:modelos": "node tools/vuela-modelos.mjs",
+    "vuela:build": "esbuild games/vuela3d/main.js --bundle --minify --loader:.frag=text --outfile=public/vuela3000-3d/game.js",
+    "test:vuela": "node --test games/vuela3d/*.test.mjs"
   },
   "dependencies": {
     "body-parser": "^1.20.2",
@@ -15,7 +18,12 @@
     "mongoose": "^8.0.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
     "basic-ftp": "^6.2.1",
-    "nodemon": "^3.0.2"
+    "esbuild": "0.28.2",
+    "nodemon": "^3.0.2",
+    "pngjs": "7.0.0",
+    "sculta-3d": "0.4.7",
+    "three": "0.188.0"
   }
 }

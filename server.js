@@ -69,7 +69,7 @@ app.use((req, res, next) => {
     "font-src 'self' https://fonts.gstatic.com https://unpkg.com",
     // unpkg: leaflet (css/js + iconos). tile.openstreetmap.org: el mapita de sucursales.
     "img-src 'self' data: blob: https://res.cloudinary.com https://*.cloudinary.com https://vps-4455523-x.dattaweb.com https://unpkg.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
-    "connect-src 'self' https://fullscreencode.com https://vps-4455523-x.dattaweb.com https://res.cloudinary.com https://api.cloudinary.com",
+    "connect-src 'self' blob: https://fullscreencode.com https://vps-4455523-x.dattaweb.com https://res.cloudinary.com https://api.cloudinary.com",
     "media-src 'self' https://res.cloudinary.com https://*.cloudinary.com",
     "worker-src 'self' blob:",
     "frame-ancestors 'self' https://fullscreencode.com"
@@ -86,7 +86,7 @@ app.get(['/shadres/backgroundshader.frag', `${BASE_PATH}/shadres/backgroundshade
 // PanchoDraw (llegan como data:image/png;base64) -> limite holgado pero acotado.
 app.use(express.json({ limit: '20mb' }));
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use([BASE_PATH, '/'], express.static(path.join(__dirname, 'public')));
 
 // Paginas standalone - accesibles con y sin BASE_PATH
 app.get(['/anotate', `${BASE_PATH}/anotate`, '/anotate.html', `${BASE_PATH}/anotate.html`], (req, res) => {
@@ -107,6 +107,7 @@ app.get(['/compraremera', `${BASE_PATH}/compraremera`, '/compraremera.html', `${
 });
 
 // API routes
+app.use(`${BASE_PATH}/api`, require('./routes/juegos'));
 app.use(`${BASE_PATH}/api`, require('./routes/api'));
 // Creaciones de la comunidad (PanchoDraw) + indice FSCAUTH
 app.use(`${BASE_PATH}/api`, require('./routes/artworks'));

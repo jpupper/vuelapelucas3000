@@ -21,3 +21,7 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Copia de trabajo del arcade original, con sus puntajes locales.
+/vuelagame/
+/public/vuela3000-2/js/legacy/

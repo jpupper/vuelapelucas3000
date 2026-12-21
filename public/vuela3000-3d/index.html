@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100629">
+  <title>VUELA 3000 3D · Vuelapelucas 3000</title>
+  <link rel="stylesheet" href="arcade.css">
+  <link rel="preload" href="../vuela3000-2/font/upheavtt.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" href="../vuela3000-2/img/personajes/0.PNG">
+  <script src="../js/vuela-podio.js"></script>
+  <script src="../vuela3000-2/js/soundengine.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body data-mode="cargando">
+  <canvas id="space" aria-label="Túnel de Vuelapelucas 3000"></canvas>
+  <nav>
+    <a class="back" href="../#juegos" aria-label="Volver al Vuela"><svg viewBox="0 0 24 24"><path d="M10 4 2 12l8 8M3 12h19"/></svg><span>VOLVER AL VUELA</span></a>
+    <button id="pause" aria-label="Pausar" hidden><svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16"/></svg></button>
+    <button id="sound" aria-label="Silenciar"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path class="wave" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m-6 0 6-6"/></svg></button>
+    <button id="full" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/></svg></button>
+  </nav>
+  <main>
+    <section id="cargando">
+      <h2>PREPARANDO EL VUELO</h2><div class="meter"></div>
+    </section>
+    <section id="error" hidden>
+      <h2>NO DESPEGAMOS</h2>
+      <p id="reason"></p>
+      <a href="./">REINTENTAR</a> &nbsp; <a href="../vuela3000-2/">JUGAR EN 2D</a>
+    </section>
+    <section id="inicio" hidden>
+      <h1 aria-label="Vuelapelucas 3000 3D">
+        <span id="mark"><img src="../vuela3000-2/img/anistart/1.PNG" alt=""></span>
+        <span class="title">VUELAPELUCAS</span>
+        <span class="number">3000 <b>3D</b></span>
+      </h1>
+      <div class="actions">
+        <button class="primary" id="play"><i></i>JUGAR</button>
+        <button id="scores"><svg viewBox="0 0 24 24"><path d="M6 3h12v6c0 8-12 8-12 0zM6 5H2q0 7 6 7m10-7h4q0 7-6 7M12 15v5m-5 1h10"/></svg>RANKING</button>
+      </div>
+      <p class="inputHint">ESPACIO · U · CLIC O TOQUE</p>
+    </section>
+    <section id="tutorial" class="dim" hidden>
+      <div class="guide">
+        <h2>UN SOLO BOTÓN</h2>
+        <p>Tocá para invertir el giro de la nave.</p>
+        <div class="goals">
+          <div><span class="face"><img src="../vuela3000-2/img/pelucas/0.PNG" alt=""><img src="../vuela3000-2/img/personajes/0.PNG" alt=""></span><span>VOLÁ PELUCAS<br><strong>+100 PTS</strong></span></div>
+          <div><img src="../vuela3000-2/img/rati/1.PNG" alt=""><span>ESQUIVÁ AL POLI<br><strong>−1 VIDA</strong></span></div>
+        </div>
+        <p>Seguí los puntos de la órbita</p>
+        <div id="powers"></div>
+        <button class="primary" id="launch"><i></i>DESPEGAR</button>
+      </div>
+    </section>
+    <section id="juego" hidden>
+      <div id="hud">
+        <div id="lives" aria-label="Vidas"></div><div id="counter">0000</div>
+        <div id="buffs"></div>
+      </div>
+      <div id="callout" aria-live="polite"></div>
+      <div id="direction"></div>
+    </section>
+    <section id="pausa" class="dim" hidden>
+      <h2>PAUSA</h2>
+      <button class="primary" id="resume"><i></i>SEGUIR</button>
+      <button id="abandon">VOLVER AL INICIO</button>
+    </section>
+    <section id="gameover" class="dim" hidden>
+      <div class="screen">
+        <img class="anim" alt="Game over. Presioná para continuar">
+        <strong id="total"></strong>
+      </div>
+    </section>
+    <section id="victoria" class="dim" hidden>
+      <div class="screen"><img class="anim" alt="Ganaste"></div>
+      <p>PRESIONÁ PARA CONTINUAR</p>
+    </section>
+    <section id="nombre" class="dim" hidden>
+      <div class="screen">
+        <img class="anim" alt="Ingresá tu nombre">
+        <div id="letters"><b>A</b><b>A</b><b>A</b></div>
+        <div id="timer"><span></span></div>
+        <p>TOCÁ PARA CAMBIAR DE LETRA<br>ESPERÁ 2 S PARA CONFIRMAR</p>
+      </div>
+    </section>
+    <section id="ranking" class="dim" hidden>
+      <div class="screen">
+        <img class="anim" alt="Ranking">
+        <div id="rows"></div>
+        <div id="status"></div>
+        <button id="again">VOLVER AL INICIO</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
