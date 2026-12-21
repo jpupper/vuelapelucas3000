@@ -1,5 +1,6 @@
 uniform vec2 viewport;
-uniform sampler2D kali;
+uniform sampler2D kali, previous;
+uniform float blend;
 uniform bool useKali;
 uniform float brightness;
 uniform float roll;
@@ -18,6 +19,7 @@ void main() {
     float r = max(.002, length(uv));
     if (useKali) {
         vec3 art = texture2D(kali, gl_FragCoord.xy / viewport).rgb;
+        if (blend<1.) art=mix(texture2D(previous,gl_FragCoord.xy/viewport).rgb,art,smoothstep(0.,1.,blend));
         float shade = mix(.69,.51,menu) - .19*exp(-95.*(r-.28)*(r-.28));
         art = mix(art, art.bgr * vec3(.6,1.5,1.2), slow*.52);
         vec3 bg = vec3(.026,.014,.067) + brightness * art * shade;

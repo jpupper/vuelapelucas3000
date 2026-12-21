@@ -1,96 +1,45 @@
 import { tuning } from './flight.mjs';
-import { groups, backgrounds } from './kali.js';
+import { tabs, area, backgrounds, path, decode, encode } from './settings.cjs';
+import { saveSettings, loadSettings } from './storage.js';
 import base from '../../public/vuela3000-2/config.json';
 
 const $=id=>document.getElementById(id);
 const key='vuela.3d.panel.v1';
 const defaults={
   game:{...base.game,...tuning},
-  visual:{shader:'Falling Colors',brightness:1,rate:1,quality:75,flyers:1,wigTime:1.35},
-  audio:base.audio
+  visual:{gallery:false,intervalArt:25,favorites:backgrounds.slice(1),shader:'Falling Colors',brightness:1,rate:1,quality:75,flyers:1,wigTime:1.35},
+  audio:{...base.audio,musicVolume:.62,tracks:{pad:.9,bass:1,chiptune:.88,bells:.95},sfx:{...base.audio.sfx}}
 };
 const profiles={
   Tranqui:{startLives:5,forward:10,progression:.6,police:.12,reach:.54,immunity:1.4,powerupInterval:6},
   Arcade:{},
   Difícil:{startLives:2,forward:17,progression:1.5,police:.32,reach:.36,interval:.55,powerupInterval:13}
 };
-const tabs={
-  Vuelo:[
-    'Órbita',
-    ['turnSpeed','Velocidad de giro',.6,2.4,.05,' rad/s'],
-    ['acceleration','Aceleración y frenado',2,12,.25,' rad/s²'],
-    ['forward','Avance por el túnel',8,24,1,' m/s'],
-    ['progression','Aumento con el puntaje',0,2,.1,'×'],
-    'Personajes',
-    ['interval','Tiempo entre apariciones',.35,1.5,.01,' s'],
-    ['police','Proporción inicial de polis',0,.6,.01,'%'],
-    ['reach','Alcance sobre pelucas',.2,.7,.01,' rad'],
-    ['danger','Radio del golpe policial',.12,.5,.01,' rad'],
-    'Vidas',
-    ['startLives','Al empezar',1,8,1],
-    ['maxLives','Máximo de vidas',1,8,1],
-    ['immunity','Protección tras un golpe',.25,3,.01,' s'],
-    ['combo','Puntos para ganar una vida',500,10000,500]
-  ],
-  Mejoras:[
-    'Objetos en la pista',
-    ['powerupsEnabled','Activar mejoras'],
-    ['powerupInterval','Tiempo entre mejoras',3,30,1,' s'],
-    ['powerupSize','Tamaño y alcance',45,135,5,' px'],
-    'Efectos',
-    ['powerupDuration','Duración de los efectos',2,25,1,' s'],
-    ['slowFactor','Velocidad en cámara lenta',.1,.95,.05,'%'],
-    ['magnetMult','Alcance del imán',1,8,.5,'×']
-  ],
-  Fondos:[
-    'Escena',
-    ['shader','Fondo del túnel',groups],
-    ['brightness','Brillo del fondo',.15,1.5,.05,'%'],
-    ['rate','Velocidad del fondo',0,2,.05,'×'],
-    ['quality','Resolución de Kali',{'Píxeles':{'25':'Baja','75':'Media','180':'Alta','350':'Muy alta'}}],
-    'Efectos',
-    ['flyers','Opacidad de los flyers',0,1,.05,'%'],
-    ['wigTime','Vuelo de la peluca',.7,2.5,.05,' s']
-  ],
-  Audio:[
-    'Mezcla',['enabled','Activar sonido'],
-    ['masterVolume','Volumen general',0,1,.01,'%'],
-    ['musicVolume','Música',0,1,.01,'%'],
-    ['sfxVolume','Efectos',0,1,.01,'%'],
-    'Instrumentos',
-    ...Object.keys(base.audio.tracks).map((k,i)=>['tracks.'+k,['Pad','Bajo','Chiptune','Campanas'][i],0,2,.01,'%']),
-    'Sonidos del juego',
-    ...Object.keys(base.audio.sfx).map((k,i)=>['sfx.'+k,['Despegue','Giro','Peluca','Golpe','Escudo','Mejora','Bomba','Letras','Final'][i],0,1,.01,'%'])
-  ]
-};
-const area={Vuelo:'game',Mejoras:'game',Fondos:'visual',Audio:'audio'};
-const path=(target,name)=>name.includes('.') ? [target[name.split('.')[0]],name.split('.')[1]] : [target,name];
-function choices(data) {
-  return Object.values(data).flatMap(values=>Array.isArray(values) ? values : Object.keys(values));
-}
 export const config=structuredClone(defaults);
-try {
-  const stored=JSON.parse(localStorage.getItem(key));
-  if (stored) for (const [tab,fields] of Object.entries(tabs)) for (const field of fields) {
-    if (typeof field==='string') continue;
-    const [name,,min,max,step]=field;
-    const [target,k]=path(config[area[tab]],name);
-    const value=stored[name];
-    if (typeof target[k]!==typeof value) continue;
-    if (typeof min==='object' ? choices(min).includes(String(value)) :
-      step ? Number.isFinite(value) && value>=min && value<=max && Math.abs((value-min)/step-Math.round((value-min)/step))<1e-6 :
-      typeof value==='boolean') target[k]=value;
+function apply(stored) {
+  const data=decode(stored);
+  if (!data) return;
+  for (const [key,group] of Object.entries(data)) {
+    for (const [k,v] of Object.entries(group)) {
+      if (k==='tracks' || k==='sfx') Object.assign(config[key][k],v);
+      else config[key][k]=v;
+    }
   }
-} catch {}
-config.game.startLives=Math.min(config.game.startLives,config.game.maxLives);
+  config.game.startLives=Math.min(config.game.startLives,config.game.maxLives);
+}
+try { apply(JSON.parse(localStorage.getItem(key))); } catch {}
+export async function restore() {
+  const data=await loadSettings();
+  if (data) {
+    apply(data);
+    try {localStorage.setItem(key,JSON.stringify(data));} catch {}
+  }
+}
 function persist() {
-  const stored={};
-  for (const [tab,fields] of Object.entries(tabs)) for (const field of fields) {
-    if (typeof field==='string') continue;
-    const [target,k]=path(config[area[tab]],field[0]);
-    stored[field[0]]=target[k];
-  }
-  try { localStorage.setItem(key,JSON.stringify(stored)); return true; } catch { return false; }
+  const stored=encode(config);
+  let cached=false;
+  try { localStorage.setItem(key,JSON.stringify(stored)); cached=true; } catch {}
+  saveSettings(stored,cached);
 }
 function profile() {
   return Object.keys(profiles).find(name=>{
@@ -107,13 +56,13 @@ function el(tag,text,parent) {
 }
 export function createPanel(refresh) {
   const dialog=$('controls'), fields=$('fields');
-  let tab='Vuelo', before, volatile=false;
+  let tab='Vuelo', before;
   const buttons={};
   function notice() {
     for (const button of fields.querySelectorAll('.profiles button')) {
       button.setAttribute('aria-pressed',button.textContent===profile());
     }
-    $('notice').textContent=(standard() ? 'Arcade · Podio online.' : (profile()||'Personalizado')+' · Podio local.')+
+    $('notice').textContent=(standard() ? 'Arcade · Podio online.' : (profile()||'Personalizado')+' · Podio de práctica.')+
       ' La dificultad se aplica en la próxima partida.';
   }
   function control(field) {
@@ -121,6 +70,7 @@ export function createPanel(refresh) {
     const [target,k]=path(config[area[tab]],name);
     const row=el('label',null,fields);
     row.htmlFor='opt-'+name;
+    if(name==='intervalArt') row.className='intervalArt';
     el('span',title,row);
     const select=typeof min==='object';
     const out=step ? el('output',null,row) : null;
@@ -145,6 +95,11 @@ export function createPanel(refresh) {
     }
     input.oninput=()=>{
       target[k]=step || name==='quality' ? Number(input.value) : select ? input.value : input.checked;
+      if (name==='shader') {
+        config.visual.gallery=false;
+        $('opt-gallery').checked=false;
+      }
+      if (name==='gallery'||name==='shader') $('playlist').hidden=!config.visual.gallery;
       if (config.game.startLives>config.game.maxLives) {
         const other=name==='startLives'?'maxLives':'startLives';
         config.game[other]=target[k];
@@ -168,6 +123,36 @@ export function createPanel(refresh) {
       }
     }
   }
+  function playlist() {
+    const visual=config.visual, list=el('div',null,fields);
+    list.id='playlist';
+    list.hidden=!visual.gallery;
+    const bar=el('div',null,list);
+    bar.className='switcher';
+    const count=el('span',null,bar);
+    const grid=el('div',null,list);
+    grid.className='favorites';
+    const checks=[];
+    function update(names) {
+      visual.favorites=names;
+      count.textContent=names.length+' / '+(backgrounds.length-1)+' fondos';
+      for (const input of checks) {
+        input.checked=names.includes(input.value);
+        input.disabled=input.checked && names.length===1;
+      }
+    }
+    el('button','Todos',bar).onclick=()=>update(backgrounds.slice(1));
+    el('button','Solo uno',bar).onclick=()=>update([visual.favorites.includes(visual.shader)?visual.shader:visual.favorites[0]]);
+    for (const name of backgrounds.slice(1)) {
+      const label=el('label',null,grid);
+      const input=el('input',null,label);
+      input.type='checkbox';input.value=name;
+      el('span',name,label);
+      checks.push(input);
+      input.onchange=()=>update(checks.filter(i=>i.checked).map(i=>i.value));
+    }
+    update(visual.favorites);
+  }
   function draw() {
     fields.replaceChildren();
     dialog.dataset.tab=tab;
@@ -186,7 +171,10 @@ export function createPanel(refresh) {
     }
     for (const field of tabs[tab]) {
       if (typeof field==='string') el('h3',field,fields);
-      else control(field);
+      else {
+        control(field);
+        if (field[0]==='intervalArt') playlist();
+      }
     }
     fields.scrollTop=0;
     notice();
@@ -197,12 +185,7 @@ export function createPanel(refresh) {
   }
   function close(save=false) {
     if (!save) for (const k of Object.keys(before)) Object.assign(config[k],before[k]);
-    if (save && !persist() && !volatile) {
-      volatile=true;
-      $('save').textContent='APLICAR';
-      $('notice').textContent='El navegador bloqueó el guardado. Los cambios duran hasta recargar.';
-      return;
-    }
+    if (save) persist();
     document.body.classList.remove('preview');
     dialog.close();
     $('settings').blur();

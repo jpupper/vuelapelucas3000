@@ -169,3 +169,12 @@ h2{font-size:clamp(24px,6.6vmin,90px);color:var(--sun);text-shadow:0 .08em var(-
 #exitHint span{display:block;height:4px;margin-top:5px;background:var(--sun);transform-origin:left;transform:scaleX(0)}
 
 @media(max-height:610px){#exitHint{top:auto;bottom:0;padding:2px 6px;font-size:12px}}
+
+#fields .favorites{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:10px 0 18px}
+#fields .favorites label{grid-template-columns:auto 1fr;gap:8px;cursor:pointer;padding:7px;background:#211539;margin:0;font-size:12px;border:1px solid #554977}
+#fields .favorites label:has(:checked){border-color:#5af2c8;background:#15313c}
+#fields .favorites input[type=checkbox]{width:16px;height:16px}
+#playlist .switcher span{font:600 13px system-ui;color:var(--mint)}
+#fields:not(:has(#opt-gallery:checked)) .intervalArt{display:none}
+#syncState{position:fixed;bottom:6vh;left:50%;transform:translateX(-50%);z-index:8;max-width:95%;padding:10px 15px;background:#12082d;color:#73ffda;border:2px solid currentColor;pointer-events:none;font:600 14px system-ui;text-align:center}
+#syncState:empty{display:none}

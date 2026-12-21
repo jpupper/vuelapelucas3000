@@ -22,6 +22,7 @@ export class Flight {
     this.score = 0;
     this.lives = Math.min(this.config.startLives, this.config.maxLives);
     this.items = [];
+    this.strikes = [];
     this.until = { escudo: 0, slowmode: 0, iman: 0 };
     this.nextPower = config.powerupInterval;
     this.wave = 0;
@@ -62,14 +63,36 @@ export class Flight {
     }
   }
 
+  // En la órbita importa tanto la distancia entre carriles como la profundidad.
+  nearestPolice(item) {
+    let best=Infinity, target=null;
+    for (const other of this.items) {
+      if (other.kind!=='policia' || other.done || other.z>Math.max(0,item.z) || other.z < -13) continue;
+      const d=(gap(item.angle,other.angle)/1.24)**2+(other.z/13)**2;
+      if (d<=1 && d<best) { target=other; best=d; }
+    }
+    return target;
+  }
+
   collect(item) {
+    if (item.done) return;
     const { kind } = item;
     item.done = true;
     if (kind === 'peluca') {
-      this.points(100);
+      const police=this.nearestPolice(item);
+      if (police) {
+        // Reservar al policía evita otro choque, una segunda peluca o una bomba.
+        police.done=true;
+        item.strike={police, start:this.time, duration:.38};
+        this.strikes.push(item.strike);
+      }
+      this.points(police ? 200 : 100);
       this.emit('peluca', item);
     } else if (kind === 'policia') {
-      if (this.active('escudo') || this.time < this.hitUntil) {
+      if (this.active('escudo')) {
+        this.points(200);
+        this.emit('escudazo',item);
+      } else if (this.time < this.hitUntil) {
         this.emit('bloqueo', item);
       } else {
         this.lives--;
@@ -99,6 +122,9 @@ export class Flight {
   step(dt) {
     if (!this.lives) return;
     this.time += dt;
+    while (this.strikes.length && this.time >= this.strikes[0].start + this.strikes[0].duration) {
+      this.emit('rebote',this.strikes.shift().police);
+    }
     const slow = this.active('slowmode') ? this.config.slowFactor : 1;
     const travel = dt * slow * this.speed;
     const c = this.config;
@@ -123,10 +149,13 @@ export class Flight {
       this.spawn(pool[Math.floor(this.random() * pool.length)], this.random() * TAU);
       this.nextPower += this.config.powerupInterval;
     }
-    for (const item of this.items) {
-      const prev = item.z;
-      item.z += travel * 13;
-      if (item.done || prev > 0 || item.z < 0) continue;
+    const advance=travel*c.forward;
+    for (const item of this.items) item.z+=advance;
+    // Resolver primero las capturas simultáneas para que una peluca pueda salvar la nave.
+    const crossing=this.items.filter(item=>item.z>=0 && item.z-advance<=0);
+    crossing.sort((a,b)=>Number(a.kind==='policia')-Number(b.kind==='policia'));
+    for (const item of crossing) {
+      if (item.done) continue;
       // Cruzar una sola vez el plano de la nave, también con pocos cuadros por segundo.
       const magnet = item.kind === 'peluca' && this.active('iman') ? this.config.magnetMult : 1;
       const tolerance = item.kind === 'policia' ? c.danger : item.kind === 'peluca' ? c.reach * magnet : .52 * c.powerupSize / 90;

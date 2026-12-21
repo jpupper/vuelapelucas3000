@@ -2,7 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NodeIO } from '@gltf-transform/core';
-import { Flight, Initials, TAU, gap } from './flight.mjs';
+import { Flight, Initials, TAU, gap, tuning } from './flight.mjs';
+import { galleryPlayer } from './gallery.mjs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { backgrounds, decode, encode } = require('./settings.cjs');
 
 const config = JSON.parse(readFileSync('public/vuela3000-2/config.json')).game;
 function flight() {
@@ -61,7 +65,7 @@ test('imán y cámara lenta son temporales y no atraen policías',()=>{
   f.collect({kind:'iman'});
   f.collect({kind:'slowmode'});
   f.spawn('peluca',f.angle+1,-.01);
-  f.spawn('policia',f.angle+1,-.01);
+  f.spawn('policia',f.angle-1,-.01);
   run(f,1/120);
   assert.equal(f.score,100);
   assert.equal(f.lives,3);
@@ -145,10 +149,92 @@ test('cada partida conserva la dificultad con la que arrancó',()=>{
   settings.reach=.1;
   f.items=[];
   f.spawn('peluca',f.angle+.55,-.05);
-  f.spawn('policia',f.angle+.22,-.05);
+  f.spawn('policia',f.angle-.9,-.05);
   run(f,1/120);
   assert.equal(f.score,100);
   assert.equal(f.lives,2);
   f.points(400);
   assert.equal(f.lives,3);
+});
+
+test('escudo destruye cada policía una sola vez y la inmunidad de golpe no suma',()=>{
+  const f=flight();
+  f.collect({kind:'policia'});
+  f.collect({kind:'policia'});
+  assert.equal(f.score,0);
+  f.collect({kind:'escudo'});
+  const cop={kind:'policia'};
+  f.collect(cop); f.collect(cop);
+  f.collect({kind:'policia'});
+  assert.equal(f.score,400);
+  assert.equal(f.lives,2);
+});
+
+test('una peluca alcanza al policía más cercano, incluso al cruzar el cero angular',()=>{
+  const f=flight(), events=[];
+  f.emit=(event)=>events.push(event);
+  const cop=f.spawn('policia',TAU-.1,-4);
+  const other=f.spawn('policia',.1,-10);
+  const wig=f.spawn('peluca',.1,0);
+  f.collect(wig);
+  assert.equal(wig.strike.police,cop);
+  assert.ok(!other.done);
+  assert.equal(f.score,200);
+  run(f,.4);
+  assert.deepEqual(events,['peluca','rebote']);
+  assert.equal(f.lives,3);
+  assert.equal(f.score,200);
+});
+
+test('un choque simultáneo permite el rebote y un policía lejos no da bonus',()=>{
+  const f=flight();
+  f.spawn('policia',f.angle,-.05);
+  f.spawn('peluca',f.angle,-.05);
+  run(f,1/120);
+  assert.equal(f.lives,3);
+  assert.equal(f.score,200);
+  f.spawn('policia',f.angle,-18);
+  f.spawn('policia',f.angle+Math.PI,-1);
+  f.collect(f.spawn('peluca',f.angle,0));
+  assert.equal(f.score,300);
+});
+
+test('el avance configurado mueve tanto los personajes como el túnel',()=>{
+  const f=flight();
+  f.config.forward=20;
+  const cop=f.spawn('policia',0,-30);
+  run(f,1);
+  assert.ok(Math.abs(cop.z+10)<1e-6);
+});
+
+test('galería automática rota solo por los shaders elegidos y respeta el intervalo',()=>{
+  const play=galleryPlayer();
+  const visual={gallery:false,shader:'Falling Colors',intervalArt:10,favorites:['Neon Dance','Heliks','Trypta']};
+  assert.equal(play(visual,15),'Falling Colors');
+  visual.gallery=true;
+  assert.equal(play(visual,0),'Neon Dance');
+  assert.equal(play(visual,9.5),'Neon Dance');
+  assert.equal(play(visual,1),'Heliks');
+  assert.equal(play(visual,10),'Trypta');
+  assert.equal(play(visual,10),'Neon Dance');
+  visual.favorites=['Heliks'];
+  assert.equal(play(visual,25),'Heliks');
+});
+
+test('settings encode/decode valida los ajustes completos y rechaza favoritos inválidos',()=>{
+  const base=JSON.parse(readFileSync('public/vuela3000-2/config.json'));
+  const sample={
+    game:{...base.game,...tuning},
+    visual:{gallery:true,intervalArt:15,favorites:['Neon Dance','Heliks'],shader:'Falling Colors',brightness:1,rate:1,quality:75,flyers:1,wigTime:1.35},
+    audio:{...base.audio,musicVolume:.62,tracks:{pad:.9,bass:1,chiptune:.88,bells:.95},sfx:{...base.audio.sfx}}
+  };
+  const encoded=encode(sample);
+  assert.ok(!Object.values(encoded).includes(undefined));
+  const decoded=decode(encoded);
+  assert.deepEqual(encode(decoded),encoded);
+  assert.equal(decode({...encoded,favorites:[]}),null);
+  assert.equal(decode({...encoded,favorites:['Túnel original']}),null);
+  assert.equal(decode({...encoded,favorites:['Inexistente']}),null);
+  assert.equal(decode({...encoded,startLives:6,maxLives:4}),null);
+  assert.ok(backgrounds.length===18);
 });

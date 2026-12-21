@@ -1,13 +1,6 @@
 import * as T from 'three';
 
-export const groups = {
-  'Vuela': ['Túnel original'],
-  'Kali · Túneles': ['Falling Colors','Pointless Structures','Inversion Machine','Tech Twister','Heliks'],
-  'Kali · Recorridos': ['Fractal Land','The Infinite Road to Fractal Madness','Neon Dance',
-    'Once and Future Cities','Urban Agony','Nickel Camera','Keep It Rollin','Last Trip'],
-  'Kali · Vórtices': ['Spiral Riders','Trypta','Dreams of Synthetic Elves','Light and Matter']
-};
-export const backgrounds = Object.values(groups).flat();
+import { galleryPlayer } from './gallery.mjs';
 const sources = __KALI_SOURCES__;
 const vertexShader = `in vec3 position;
 out vec2 vTexCoord;
@@ -29,7 +22,9 @@ export function kaliLayer(renderer, camera, visual, output) {
   const quad = new T.Mesh(new T.PlaneGeometry(2,2), null);
   quad.frustumCulled = false;
   scene.add(quad);
-  const target = new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+  const player=galleryPlayer();
+  let target = new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+  let previous=target.clone();
   const size = new T.Vector2();
   const values = {
     resolution:size, u_resolution:size, mouse:new T.Vector2(.5,.5), u_mouse:new T.Vector2(),
@@ -43,9 +38,16 @@ export function kaliLayer(renderer, camera, visual, output) {
   let selected, time=5, pending=0, failed=false;
   const onError=renderer.debug.onShaderError;
   return function draw(dt, width, height, pace, budget) {
-    const name=visual.shader;
+    const name=player(visual,dt);
+    const transition=output.useKali.value && visual.gallery;
+    output.blend.value=Math.min(1,output.blend.value+dt/.85);
     output.useKali.value=false;
     if (selected!==name) {
+      if (transition) {
+        [previous,target]=[target,previous];
+        output.previous.value=previous.texture;
+        output.blend.value=0;
+      } else output.blend.value=1;
       selected=name;
       quad.material?.dispose();
       quad.material=null;

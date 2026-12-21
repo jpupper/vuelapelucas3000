@@ -1,22 +1,14 @@
 import { createWorld } from './world.js';
 import { Flight, Initials, LABELS, POWERS } from './flight.mjs';
-import { config, createPanel, standard } from './panel.js';
+import { GameBoard } from './storage.js';
+import { createAudio } from './music.js';
+import { config, createPanel, standard, restore } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const root = '../vuela3000-2/img/';
-const audio = window.vuelaAudio;
-window.vuelaBgEngine = {config};
-const online = new window.VuelaPodio('3d');
-class PracticeScores extends window.VuelaPodio {
-  async sync(entry) {
-    if (entry) {
-      this.entries=[...this.entries,entry].sort((a,b)=>b.score-a.score).slice(0,10);
-      try { localStorage.setItem(this.key,JSON.stringify(this.entries)); } catch {}
-    }
-    return this.entries;
-  }
-}
-const practice = new PracticeScores('3d-practica');
+const audio=createAudio(config.audio);
+const online = new GameBoard('3d');
+const practice = new GameBoard('3d-practica');
 const scores = () => standard() ? online : practice;
 let podio=scores();
 let world, flight, mode = 'cargando', screenTime = 0, pending = 0;
@@ -88,16 +80,21 @@ POWERS.forEach((kind,i)=>{
 function callout(text, duration) {
   $('callout').textContent = text;
   messageUntil = flight.time + duration;
+  $('callout').animate([{scale:'1.35',rotate:'-5deg'},{scale:'1',rotate:'0deg'}],{duration:250,easing:'ease-out'});
 }
 function feedback(event, item, extra) {
   world.feedback(event, item, flight);
   switch (event) {
     case 'peluca':
       audio.playWigPop();
-      if (flight.time >= messageUntil) callout('+100',.65);
+      if (!item.strike && flight.time >= messageUntil) callout('+100',.65);
       break;
-    case 'combo': callout('COMBO ' + item + (flight.lives < flight.config.maxLives ? '  +1 VIDA' : ''),1.4); break;
+    case 'combo': audio.playCombo(); callout('COMBO ' + item + (flight.lives < flight.config.maxLives ? '  +1 VIDA' : ''),1.4); break;
     case 'giro': audio.playJump(); break;
+    case 'escudazo': case 'rebote':
+      audio.playBlast();
+      callout(event==='rebote' ? '¡PELUCA X2! +200' : '¡ESCUDO! +200',1.05);
+      break;
     case 'bloqueo': audio.playShieldBlock(); callout('¡BLOQUEO!',.67); break;
     case 'golpe': audio.playPoliceHit(); callout('−1 VIDA',.72); break;
     case 'mejora':
@@ -151,7 +148,7 @@ function listScores() {
     line.textContent=(i+1)+'. '+name+'  '+score;
     return line;
   }));
-  $('status').textContent = podio===practice ? 'PRÁCTICA · PODIO LOCAL' : podio.offline ? 'SIN CONEXIÓN · PODIO LOCAL' :
+  $('status').textContent = podio.offline ? 'SIN CONEXIÓN · PODIO LOCAL' : podio===practice ? 'PODIO DE PRÁCTICA' :
     podio.entries.length ? '' : 'TODAVÍA NO HAY PUNTAJES';
 }
 function ranking(entry) {
@@ -227,6 +224,7 @@ addEventListener('pointerup',e=>release(e.pointerId));
 addEventListener('pointercancel',cancelHold);
 document.addEventListener('keydown',e=>{
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (mode==='cargando') return;
   if (panel.handle(e)) {cancelHold();return;}
   if ((e.code==='Enter' || e.code==='Space') && e.target.closest('button:focus-visible,a:focus-visible')) return;
   const action = ['Space','Enter','KeyB','KeyU','PageDown','PageUp'].includes(e.code);
@@ -277,6 +275,7 @@ function frame(now) {
     if (mode==='nombre') drawLetters();
   }
   const slow = flight.active('slowmode');
+  audio.setSpeed(flight.speed);
   const current = mode+slow+audio.unlocked;
   if (mood!==current) {
     mood=current;
@@ -293,8 +292,13 @@ function fail(error) {
   show('error');
 }
 $('space').addEventListener('webglcontextlost',()=>fail('Se perdió el contexto 3D'));
-podio.sync();
-createWorld($('space'),config.visual).then(result=>{
+$('settings').disabled=true;
+Promise.all([createWorld($('space'),config.visual),restore()]).then(([result])=>{
+  refresh();
+  podio=scores();
+  online.sync();
+  practice.sync();
+  $('settings').disabled=false;
   world=result;
   flight=new Flight(config.game);
   show('inicio');

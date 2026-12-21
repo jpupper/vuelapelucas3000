@@ -5,12 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#100629">
   <title>VUELA 3000 3D · Vuelapelucas 3000</title>
-  <link rel="stylesheet" href="arcade.css?v=4">
+  <link rel="stylesheet" href="arcade.css?v=5">
   <link rel="preload" href="../vuela3000-2/font/upheavtt.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="../vuela3000-2/img/personajes/0.PNG">
   <script src="../js/vuela-podio.js"></script>
-  <script src="../vuela3000-2/js/soundengine.js"></script>
-  <script defer src="game.js?v=4"></script>
+  <script defer src="game.js?v=5"></script>
 </head>
 <body data-mode="cargando">
   <canvas id="space" aria-label="Túnel de Vuelapelucas 3000"></canvas>
@@ -50,7 +49,7 @@
           <div><span class="face"><img src="../vuela3000-2/img/pelucas/0.PNG" alt=""><img src="../vuela3000-2/img/personajes/0.PNG" alt=""></span><span>VOLÁ PELUCAS<br><strong>+100 PTS</strong></span></div>
           <div><img src="../vuela3000-2/img/rati/1.PNG" alt=""><span>ESQUIVÁ AL POLI<br><strong>−1 VIDA</strong></span></div>
         </div>
-        <p>Seguí los puntos de la órbita</p>
+        <p>Peluca cerca del poli o choque con escudo · +200</p>
         <div id="powers"></div>
         <button class="primary" id="launch"><i></i>DESPEGAR</button>
       </div>
@@ -96,6 +95,7 @@
     </section>
     <div id="exitHint" hidden>MANTENÉ 1 S PARA VOLVER AL INICIO<span></span></div>
   </main>
+  <div id="syncState" role="status"></div>
   <dialog id="controls" aria-labelledby="panelTitle">
     <header><h2 id="panelTitle">PANEL DE CONTROL</h2><button id="closePanel" aria-label="Cerrar sin guardar">✕</button></header>
     <div id="tabs"></div>

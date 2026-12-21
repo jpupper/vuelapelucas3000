@@ -1,3 +1,5 @@
+import { makeFlag } from './flag.js';
+import { impacts } from './impact.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TAU, RADIUS, FRAME_COUNTS, gap } from './flight.mjs';
@@ -30,7 +32,7 @@ export async function createWorld(canvas, visual) {
   scene.fog = new T.Fog(0x3c2585, 24, 82);
   const uniforms = {
     viewport: {value: new T.Vector2()}, roll:{value:0}, distanceTraveled:{value:0},
-    kali:{value:null}, useKali:{value:false}, brightness:{value:1},
+    previous:{value:null}, blend:{value:1}, kali:{value:null}, useKali:{value:false}, brightness:{value:1},
     clock:{value:0}, slow:{value:0}, menu:{value:1}, shock:{value:0}
   };
   const drawKali=kaliLayer(renderer,camera,visual,uniforms);
@@ -67,9 +69,9 @@ export async function createWorld(canvas, visual) {
   shipMount.add(model);
   const mixer = new T.AnimationMixer(model);
   for (const clip of ship.animations) mixer.clipAction(clip).play();
-  const flag = [];
+
   model.traverse(o => {
-    if (o.name.startsWith('bandera_')) flag.push([o, o.quaternion.clone()]);
+
     if (!o.isMesh) return;
     o.frustumCulled = false;
     if (o.name === 'Bandera') {
@@ -79,8 +81,7 @@ export async function createWorld(canvas, visual) {
         emissive:o.material.color, emissiveIntensity:.16, roughness:.54});
     }
   });
-  const turn = new T.Quaternion();
-  const flagAxis = new T.Vector3(1,0,0);
+  const waveFlag=makeFlag(model);
   const track = group(scene);
   const effects = group(track);
   const rings = group(track);
@@ -231,10 +232,49 @@ export async function createWorld(canvas, visual) {
     stars.setColorAt(i,i%3 ? white : new T.Color(paint[i%paint.length]));
     return [Math.random()*TAU, 5+Math.random()*12, Math.random()*76, .02+Math.random()*.05];
   });
-  const sparks = new T.InstancedMesh(box,flat(0xffffff),300);
+  const sparks = new T.InstancedMesh(box,flat(0xffffff),600);
   sparks.frustumCulled=false;
   effects.add(sparks);
-  const bits = [], flying = [];
+  const bits = [], flying = [], missiles=[];
+  const fx=impacts(effects);
+  const launchPoint=new T.Vector3();
+  const targetPoint=police=>orbit(new T.Vector3(),police.angle,RADIUS,police.z);
+  function launchWig(body,strike) {
+    const target=character(effects,strike.police);
+    const end=targetPoint(strike.police);
+    target.root.position.copy(end);
+    const wig=body.children[1];
+    body.parent.updateMatrixWorld(true);
+    effects.attach(wig);
+    const start=wig.position.clone();
+    const mid=start.clone().lerp(end,.5);
+    mid.y+=2.6;
+    mid.x+=start.x>0 ? -1.1 : 1.1;
+    missiles.push({wig,target,strike,curve:new T.QuadraticBezierCurve3(start,mid,end)});
+  }
+  function drawMissiles(f,dt) {
+    for (let i=missiles.length-1;i>=0;i--) {
+      const {wig,target,strike,curve}=missiles[i];
+      const t=(f.time-strike.start)/strike.duration;
+      if (t>=1) {
+        effects.remove(wig,target.root);
+        missiles.splice(i,1);
+        continue;
+      }
+      target.body.rotation.z=-track.rotation.z+.23*sin(t*24);
+      target.body.scale.setScalar(.082+.014*t);
+      target.beacon.visible=true;
+      target.beacon.material=t% .3<.15 ? red : blue;
+      target.beacon.rotation.z=t*6;
+      curve.getPoint(t,wig.position);
+      wig.rotation.set(t*3,t*4,t*10);
+      wig.scale.setScalar(.08+.05*sin(PI*t));
+      if(dt) for (let j=0;j<5;j++) {
+        curve.getPoint(Math.max(0,t-j*.026),launchPoint);
+        bits.push({pos:launchPoint.clone(),vel:new T.Vector3(),life:.27,color:new T.Color(j%2?0xffcc00:0xffffff)});
+      }
+    }
+  }
   function particles(pos, n, red=false) {
     for(let i=0;i<n;i++) {
       const v = new T.Vector3(Math.random()-.5,Math.random()-.5,.25*Math.random());
@@ -247,17 +287,34 @@ export async function createWorld(canvas, visual) {
     if (event==='giro') particles(position,9);
     if (event==='mejora' && item.kind==='bomba') blastTime = f.time;
     if (!item?.kind) return;
-    const start = event==='explosion' ? orbit(new T.Vector3(),item.angle,RADIUS,item.z) : position;
-    particles(start, event==='explosion' ? 12 : 29, event==='golpe');
+    const blast=event==='explosion' || event==='rebote';
+    const start=blast ? targetPoint(item) : position;
+    const big=event==='escudazo'||event==='rebote'||event==='mejora';
+    if (event!=='bloqueo') fx.flash(start,item.kind,blast || event==='escudazo' ? 1.32 : 1.08);
+    particles(start,big ? 84 : blast ? 20 : 38,event==='golpe');
+    if (big) {
+      for (let i=0;i<36;i++) {
+        const vel=orbit(new T.Vector3(),TAU*i/36,7.5+Math.random()*6.5,Math.random()*3.2);
+        bits.push({pos:start.clone(),vel,life:.58,color:new T.Color(i%2 ? 0xfff8be : 0x5dffff)});
+      }
+    } else if (event==='peluca') {
+      for (let i=0;i<14;i++) {
+        const vel=orbit(new T.Vector3(),TAU*i/14,5.5+Math.random()*3.5,Math.random()*2);
+        bits.push({pos:start.clone(),vel,life:.42,color:new T.Color(i%2 ? 0xffe640 : 0xff4ea3)});
+      }
+    }
     if (item.kind==='peluca') {
       const {body} = character(effects,item);
       const root = body.parent;
       root.position.copy(start);
+      if (item.strike) launchWig(body,item.strike);
       const spin=Math.abs(start.x)>2 ? -Math.sign(start.x) : (Math.random()>.5 ? 1 : -1);
       flying.push({body,root,age:0,spin,lift:1-.24*Math.max(0,start.y/RADIUS)});
     }
   }
   function drawFx(f,dt) {
+    fx.step(dt);
+    drawMissiles(f,dt);
     if (dt>0) {
       path.unshift({a:f.angle, t:f.time});
       while (path.length>25 || f.time-path.at(-1).t>.39) path.pop();
@@ -281,15 +338,17 @@ export async function createWorld(canvas, visual) {
       obj.root.position.z-=dt*1.8;
       obj.body.rotation.z=-track.rotation.z;
       const [head,wig]=obj.body.children;
-      wig.position.y=11+(112*t-85*t*t)*obj.lift;
-      wig.position.x=54*obj.spin*t;
-      wig.rotation.z=6*t*obj.spin;
+      if (wig) {
+        wig.position.y=11+(112*t-85*t*t)*obj.lift;
+        wig.position.x=54*obj.spin*t;
+        wig.rotation.z=6*t*obj.spin;
+      }
       head.rotation.y=8*t;
       head.position.y=-7-59*t*t;
       obj.body.scale.setScalar(.074*(1-T.MathUtils.smoothstep(t,.61,1)));
       if (t>=1) {effects.remove(obj.root);flying.splice(i,1);}
     }
-    if (bits.length>300) bits.splice(0,bits.length-300);
+    if (bits.length>600) bits.splice(0,bits.length-600);
     let n=0;
     for(let i=bits.length-1;i>=0;i--) {
       const b=bits[i];
@@ -341,7 +400,9 @@ export async function createWorld(canvas, visual) {
       prevDistance=0;
       blastTime=-10;
       for(const o of flying) effects.remove(o.root);
-      path.length=bits.length=flying.length=0;
+      for (const m of missiles) effects.remove(m.wig,m.target.root);
+      fx.clear();
+      path.length=bits.length=flying.length=missiles.length=0;
     }
     clock+=dt;
     const advance=playing ? f.distance-prevDistance : previewing ? preview*7 : dt*3.1;
@@ -350,10 +411,7 @@ export async function createWorld(canvas, visual) {
     artClock+=(dt+preview)*visual.rate;
     prevDistance=f.distance;
     mixer.update(dt);
-    for (const [i,[bone,base]] of flag.entries()) {
-      turn.setFromAxisAngle(flagAxis,.105*sin(clock*5-i*.54));
-      bone.quaternion.copy(base).multiply(turn);
-    }
+    waveFlag(dt,playing ? f.velocity : .4*sin(clock*2),playing ? f.speed : .8);
     const roll = .27*sin(clock*.73)+.11*sin(clock*.39);
     track.rotation.z=roll*.54;
     uniforms.clock.value=artClock;

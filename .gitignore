@@ -9,6 +9,7 @@ assetsraw/
 *.backup
 *.tmp
 deploy_scripts/
+.deploy-manifest.json
 
 # Logs
 *.log
