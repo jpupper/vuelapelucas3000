@@ -1,12 +1,24 @@
 import { createWorld } from './world.js';
 import { Flight, Initials, LABELS, POWERS } from './flight.mjs';
-import config from '../../public/vuela3000-2/config.json';
+import { config, createPanel, standard } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const root = '../vuela3000-2/img/';
 const audio = window.vuelaAudio;
 window.vuelaBgEngine = {config};
-const podio = new window.VuelaPodio('3d');
+const online = new window.VuelaPodio('3d');
+class PracticeScores extends window.VuelaPodio {
+  async sync(entry) {
+    if (entry) {
+      this.entries=[...this.entries,entry].sort((a,b)=>b.score-a.score).slice(0,10);
+      try { localStorage.setItem(this.key,JSON.stringify(this.entries)); } catch {}
+    }
+    return this.entries;
+  }
+}
+const practice = new PracticeScores('3d-practica');
+const scores = () => standard() ? online : practice;
+let podio=scores();
 let world, flight, mode = 'cargando', screenTime = 0, pending = 0;
 let messageUntil = 0, initials, mood = '', lastHud = '', lastScore = -1;
 let holdingU = null;
@@ -66,16 +78,16 @@ function feedback(event, item, extra) {
   switch (event) {
     case 'peluca':
       audio.playWigPop();
-      if (flight.time >= messageUntil) callout('+100',.45);
+      if (flight.time >= messageUntil) callout('+100',.65);
       break;
-    case 'combo': callout('COMBO ' + item + (flight.lives < config.game.maxLives ? '  +1 VIDA' : ''),1.4); break;
+    case 'combo': callout('COMBO ' + item + (flight.lives < flight.config.maxLives ? '  +1 VIDA' : ''),1.4); break;
     case 'giro': audio.playJump(); break;
     case 'bloqueo': audio.playShieldBlock(); callout('¡BLOQUEO!',.67); break;
     case 'golpe': audio.playPoliceHit(); callout('−1 VIDA',.72); break;
     case 'mejora':
       audio.playPowerup(item.kind);
       callout((item.kind==='vida' && extra ? 'VIDA MÁX.' : LABELS[item.kind]) +
-        (extra ? ' +' + extra : item.kind==='iman' ? ' X' + config.game.magnetMult : ''),1.1);
+        (extra ? ' +' + extra : item.kind==='iman' ? ' X' + flight.config.magnetMult : ''),1.1);
       break;
   }
 }
@@ -101,6 +113,7 @@ function hud() {
   }));
 }
 function launch() {
+  podio=scores();
   flight = new Flight(config.game,feedback);
   pending = messageUntil = 0;
   $('callout').textContent='';
@@ -122,7 +135,7 @@ function listScores() {
     line.textContent=(i+1)+'. '+name+'  '+score;
     return line;
   }));
-  $('status').textContent = podio.offline ? 'SIN CONEXIÓN · PODIO LOCAL' :
+  $('status').textContent = podio===practice ? 'PRÁCTICA · PODIO LOCAL' : podio.offline ? 'SIN CONEXIÓN · PODIO LOCAL' :
     podio.entries.length ? '' : 'TODAVÍA NO HAY PUNTAJES';
 }
 function ranking(entry) {
@@ -168,12 +181,18 @@ function pause() {
 $('pause').onclick = pause;
 $('play').onclick = $('launch').onclick = $('resume').onclick = () => press();
 $('again').onclick = $('abandon').onclick = () => show('inicio');
-$('scores').onclick = () => ranking();
-$('sound').onclick = () => {
-  config.audio.enabled = !config.audio.enabled;
+$('scores').onclick = () => {podio=scores(); ranking();};
+function refresh() {
+  $('powers').children[3].querySelector('span').textContent='RANGO X'+config.game.magnetMult;
+  $('powers').hidden=!config.game.powerupsEnabled;
   $('sound').setAttribute('aria-pressed', String(!config.audio.enabled));
   $('sound').setAttribute('aria-label', config.audio.enabled ? 'Silenciar' : 'Activar sonido');
   audio.applyVolumes();
+}
+const panel=createPanel(refresh);
+$('sound').onclick=()=>{
+  config.audio.enabled=!config.audio.enabled;
+  refresh();
 };
 $('full').hidden=!document.fullscreenEnabled;
 $('full').onclick = async () => {
@@ -184,15 +203,16 @@ document.addEventListener('fullscreenchange',()=>{
   $('full').setAttribute('aria-label', document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa');
 });
 document.addEventListener('pointerdown',e=>{
-  if (e.button || !e.isPrimary || e.target.closest('button,a')) return;
+  if (panel.active || e.button || !e.isPrimary || e.target.closest('button,a')) return;
   e.preventDefault();
   press();
 });
 document.addEventListener('keydown',e=>{
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (panel.handle(e)) {holdingU=null;return;}
   if ((e.code==='Enter' || e.code==='Space') && e.target.closest('button:focus-visible,a:focus-visible')) return;
   const action = ['Space','Enter','KeyB','KeyU','PageDown','PageUp'].includes(e.code);
-  if (!action && !['KeyI','Escape','KeyP'].includes(e.code)) return;
+  if (!action && !['KeyI','Escape'].includes(e.code)) return;
   e.preventDefault();
   if (e.repeat) return;
   if (action) {
@@ -214,6 +234,11 @@ let last = 0;
 function frame(now) {
   const dt = last ? Math.min(.12,(now-last)/1000) : 0;
   last = now;
+  if (panel.active) {
+    world.render(flight,document.body.classList.contains('preview') ? 'preview' : mode,0,dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   screenTime += dt;
   if (mode==='juego') {
     pending+=dt;
@@ -251,7 +276,7 @@ function fail(error) {
 }
 $('space').addEventListener('webglcontextlost',()=>fail('Se perdió el contexto 3D'));
 podio.sync();
-createWorld($('space')).then(result=>{
+createWorld($('space'),config.visual).then(result=>{
   world=result;
   flight=new Flight(config.game);
   show('inicio');

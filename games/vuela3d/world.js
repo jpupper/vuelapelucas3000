@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TAU, RADIUS, FRAME_COUNTS, gap } from './flight.mjs';
 import fondo from '../../public/vuela3000-2/shaders/vuelapelucas-fondo.frag';
+import { kaliLayer } from './kali.js';
 import tunnel from './tunnel.frag';
 
 const originalPalette = fondo.slice(fondo.indexOf('vec3 pamiColor'), fondo.indexOf('void main'));
@@ -21,7 +22,7 @@ function mesh(parent, geometry, material) {
   return m;
 }
 
-export async function createWorld(canvas) {
+export async function createWorld(canvas, visual) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(60, 1, .12, 140);
@@ -29,8 +30,10 @@ export async function createWorld(canvas) {
   scene.fog = new T.Fog(0x3c2585, 24, 82);
   const uniforms = {
     viewport: {value: new T.Vector2()}, roll:{value:0}, distanceTraveled:{value:0},
+    kali:{value:null}, useKali:{value:false}, brightness:{value:1},
     clock:{value:0}, slow:{value:0}, menu:{value:1}, shock:{value:0}
   };
+  const drawKali=kaliLayer(renderer,camera,visual,uniforms);
   const backdrop = mesh(scene, new T.PlaneGeometry(2,2), new T.ShaderMaterial({
     uniforms, depthWrite: false, depthTest: false,
     vertexShader: 'void main(){ gl_Position=vec4(position.xy,1.,1.); }',
@@ -142,7 +145,7 @@ export async function createWorld(canvas) {
       if (!actors.has(item)) actors.set(item, character(track,item));
       const {root,body,marker,beacon} = actors.get(item);
       const a = item.angle, z = item.z;
-      const magnet = item.kind === 'peluca' && f.active('iman') && gap(a, f.angle) < .42*f.config.magnetMult;
+      const magnet = item.kind === 'peluca' && f.active('iman') && gap(a, f.angle) < f.config.reach*f.config.magnetMult;
       let angle = a;
       if (magnet) angle += Math.atan2(sin(f.angle-a),cos(f.angle-a)) * T.MathUtils.smoothstep(z,-13,0);
       orbit(root.position, angle, RADIUS, z);
@@ -160,11 +163,11 @@ export async function createWorld(canvas) {
       const factor = 1 + .94 * T.MathUtils.smoothstep(-z,0,52);
       if (beacon) {
         beacon.visible = z < 0;
-        beacon.scale.setScalar(factor*(power ? 1.13 : 1));
+        beacon.scale.setScalar(factor*(power ? 1.13*f.config.powerupSize/90 : 1));
         beacon.rotation.z=clock*(power ? 1 : -.65);
         beacon.material=power ? markers[2] : sin(clock*10)>0 ? red : blue;
       }
-      body.scale.setScalar((power ? .09 : .074)*factor*(power ? 1+.12*sin(clock*6) : 1));
+      body.scale.setScalar((power ? f.config.powerupSize/1000 : .074)*factor*(power ? 1+.12*sin(clock*6) : 1));
     }
   }
 
@@ -198,7 +201,7 @@ export async function createWorld(canvas) {
       const cycle = Math.floor((s+29)/39);
       const z = s - cycle*39;
       const a = i%6 * TAU/6 + Math.floor(i/6)*.47 + roll + .25*sin(z*.065+scroll*.06);
-      const alpha = T.MathUtils.smoothstep(z,-27,-8) * (1-T.MathUtils.smoothstep(z,5,10));
+      const alpha = visual.flyers * T.MathUtils.smoothstep(z,-27,-8) * (1-T.MathUtils.smoothstep(z,5,10));
       pivot.visible = alpha>.01;
       if (!pivot.visible) return;
       const pictureIndex = T.MathUtils.euclideanModulo(i+cycle*panels.length,art.length);
@@ -250,7 +253,8 @@ export async function createWorld(canvas) {
       const {body} = character(effects,item);
       const root = body.parent;
       root.position.copy(start);
-      flying.push({body,root,age:0,spin:Math.random()>.5 ? 1 : -1});
+      const spin=Math.abs(start.x)>2 ? -Math.sign(start.x) : (Math.random()>.5 ? 1 : -1);
+      flying.push({body,root,age:0,spin,lift:1-.24*Math.max(0,start.y/RADIUS)});
     }
   }
   function drawFx(f,dt) {
@@ -273,16 +277,17 @@ export async function createWorld(canvas) {
     glint.scale.setScalar(1+.06*sin(clock*7));
     for (let i=flying.length-1;i>=0;i--) {
       const obj=flying[i];
-      const t=obj.age+=dt;
-      obj.root.position.z-=dt*2;
+      const t=(obj.age+=dt)/visual.wigTime;
+      obj.root.position.z-=dt*1.8;
+      obj.body.rotation.z=-track.rotation.z;
       const [head,wig]=obj.body.children;
-      wig.position.y=11+165*t-95*t*t;
-      wig.position.x=90*obj.spin*t;
+      wig.position.y=11+(112*t-85*t*t)*obj.lift;
+      wig.position.x=54*obj.spin*t;
       wig.rotation.z=6*t*obj.spin;
-      head.rotation.y=12*t;
-      head.position.y=-7-134*t*t;
-      obj.body.scale.setScalar(.074*(1-T.MathUtils.smoothstep(t,.28,.72)));
-      if (t>.72) {effects.remove(obj.root);flying.splice(i,1);}
+      head.rotation.y=8*t;
+      head.position.y=-7-59*t*t;
+      obj.body.scale.setScalar(.074*(1-T.MathUtils.smoothstep(t,.61,1)));
+      if (t>=1) {effects.remove(obj.root);flying.splice(i,1);}
     }
     if (bits.length>300) bits.splice(0,bits.length-300);
     let n=0;
@@ -326,8 +331,9 @@ export async function createWorld(canvas) {
   }
   resize();
   addEventListener('resize',resize);
-  let samples=0, elapsed=0;
-  function render(f, mode, dt) {
+  let samples=0, elapsed=0, artDistance=0, artClock=0;
+  function render(f, mode, dt, preview=0) {
+    const previewing = mode==='preview';
     const home = mode === 'inicio' || mode === 'cargando';
     const playing = mode === 'juego' || mode === 'pausa';
     if (f!==lastFlight) {
@@ -338,7 +344,10 @@ export async function createWorld(canvas) {
       path.length=bits.length=flying.length=0;
     }
     clock+=dt;
-    scroll+=playing ? f.distance-prevDistance : dt*3.1;
+    const advance=playing ? f.distance-prevDistance : previewing ? preview*7 : dt*3.1;
+    scroll+=advance;
+    artDistance+=advance*visual.rate;
+    artClock+=(dt+preview)*visual.rate;
     prevDistance=f.distance;
     mixer.update(dt);
     for (const [i,[bone,base]] of flag.entries()) {
@@ -347,9 +356,9 @@ export async function createWorld(canvas) {
     }
     const roll = .27*sin(clock*.73)+.11*sin(clock*.39);
     track.rotation.z=roll*.54;
-    uniforms.clock.value=clock;
+    uniforms.clock.value=artClock;
     uniforms.menu.value=home ? 1 : 0;
-    uniforms.distanceTraveled.value=scroll;
+    uniforms.distanceTraveled.value=artDistance;
     uniforms.roll.value=roll;
     uniforms.slow.value=playing && f.active('slowmode') ? 1 : 0;
     uniforms.shock.value=playing ? Math.max(0,(f.hitUntil-f.time-.47)*2.6) : 0;
@@ -385,13 +394,16 @@ export async function createWorld(canvas) {
       drawActors(f,clock);
       drawFx(f,dt);
       const a=f.angle+track.rotation.z;
-      const bank= .39*f.velocity;
+      const bank= Math.atan(.43*f.velocity);
       orbit(shipMount.position,a,RADIUS,0);
       shipMount.rotation.set(.34, PI-bank,a+PI/2+bank*.35,'ZXY');
       shipMount.scale.setScalar(.194);
       model.position.set(0,-2.3,-1);
       if (f.time - f.lastTurn < .2) shipMount.scale.multiplyScalar(1+.1*sin((f.time-f.lastTurn)*15));
     }
+    const pace=playing ? f.speed*(f.active('slowmode') ? f.config.slowFactor : 1) : .65;
+    uniforms.brightness.value=visual.brightness;
+    drawKali(dt+preview, innerWidth, innerHeight, pace, ratio);
     renderer.render(scene,camera);
     if (dt>0) {
       samples++; elapsed+=dt;

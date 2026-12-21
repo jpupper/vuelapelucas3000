@@ -18,8 +18,12 @@ test('el primer giro lleva a pelucas y el botón invierte la marcha',()=>{
   const f=new Flight(config);
   run(f,2.4);
   assert.equal(f.score,200);
+  const speed=f.velocity;
   f.turn();
-  run(f,.25);
+  assert.equal(f.velocity,speed);
+  run(f,.2);
+  assert.ok(f.velocity>0 && f.velocity<speed);
+  run(f,.2);
   assert.ok(f.velocity<0);
   f.turn();
   run(f,.25);
@@ -106,4 +110,45 @@ test('el GLB conserva los 49 modelos, el volumen y la paleta', async()=>{
     assert.ok(max[0]-min[0]>=15 && max[1]-min[1]>=14 && max[2]-min[2]>=6,m.getName());
     assert.equal(a.getCount(),p.getAttribute('TEXCOORD_0').getCount());
   }
+});
+
+test('dos pulsaciones antes de frenar mantienen el impulso y respetan el tope',()=>{
+  const f=flight();
+  const top=f.velocity;
+  f.turn();
+  run(f,.1);
+  assert.ok(Math.abs(f.velocity-(top-.45))<1e-8);
+  f.turn();
+  run(f,.5);
+  assert.equal(f.velocity,top);
+  f.turn();
+  run(f,1);
+  assert.equal(f.velocity,-top);
+});
+
+test('se respetan las vidas, velocidad y frecuencias del panel',()=>{
+  const f=new Flight({...config, startLives:2, forward:9, progression:0, police:0,
+    powerupsEnabled:false, turnSpeed:1, acceleration:2},undefined,()=>0);
+  f.turn();
+  run(f,.5);
+  assert.ok(Math.abs(f.velocity)<1e-8);
+  run(f,15.5);
+  assert.equal(f.lives,2);
+  assert.ok(Math.abs(f.distance-144)<1e-6);
+  assert.ok(f.items.every(i=>i.kind==='peluca'));
+});
+
+test('cada partida conserva la dificultad con la que arrancó',()=>{
+  const settings={...config, combo:500, startLives:2, maxLives:4, reach:.6, danger:.1};
+  const f=new Flight(settings);
+  settings.combo=5000;
+  settings.reach=.1;
+  f.items=[];
+  f.spawn('peluca',f.angle+.55,-.05);
+  f.spawn('policia',f.angle+.22,-.05);
+  run(f,1/120);
+  assert.equal(f.score,100);
+  assert.equal(f.lives,2);
+  f.points(400);
+  assert.equal(f.lives,3);
 });

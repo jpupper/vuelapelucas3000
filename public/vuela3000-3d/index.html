@@ -5,18 +5,19 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#100629">
   <title>VUELA 3000 3D · Vuelapelucas 3000</title>
-  <link rel="stylesheet" href="arcade.css">
+  <link rel="stylesheet" href="arcade.css?v=3">
   <link rel="preload" href="../vuela3000-2/font/upheavtt.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="../vuela3000-2/img/personajes/0.PNG">
   <script src="../js/vuela-podio.js"></script>
   <script src="../vuela3000-2/js/soundengine.js"></script>
-  <script defer src="game.js?v=2"></script>
+  <script defer src="game.js?v=3"></script>
 </head>
 <body data-mode="cargando">
   <canvas id="space" aria-label="Túnel de Vuelapelucas 3000"></canvas>
   <nav>
     <a class="back" href="../#juegos" aria-label="Volver al Vuela"><svg viewBox="0 0 24 24"><path d="M10 4 2 12l8 8M3 12h19"/></svg><span>VOLVER AL VUELA</span></a>
     <button id="pause" aria-label="Pausar" hidden><svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16"/></svg></button>
+    <button id="settings" aria-label="Panel de control" title="Panel de control (P)" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M2 6h5m5 0h10M2 17h11m5 0h4M7 3h5v6H7zM13 14h5v6h-5z"/></svg></button>
     <button id="sound" aria-label="Silenciar"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path class="wave" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m-6 0 6-6"/></svg></button>
     <button id="full" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/></svg></button>
   </nav>
@@ -44,7 +45,7 @@
     <section id="tutorial" class="dim" hidden>
       <div class="guide">
         <h2>UN SOLO BOTÓN</h2>
-        <p>Tocá para invertir el giro de la nave.</p>
+        <p>Tocá para frenar y acelerar al otro lado.</p>
         <div class="goals">
           <div><span class="face"><img src="../vuela3000-2/img/pelucas/0.PNG" alt=""><img src="../vuela3000-2/img/personajes/0.PNG" alt=""></span><span>VOLÁ PELUCAS<br><strong>+100 PTS</strong></span></div>
           <div><img src="../vuela3000-2/img/rati/1.PNG" alt=""><span>ESQUIVÁ AL POLI<br><strong>−1 VIDA</strong></span></div>
@@ -94,5 +95,14 @@
       </div>
     </section>
   </main>
+  <dialog id="controls" aria-labelledby="panelTitle">
+    <header><h2 id="panelTitle">PANEL DE CONTROL</h2><button id="closePanel" aria-label="Cerrar sin guardar">✕</button></header>
+    <div id="tabs"></div>
+    <div id="fields"></div>
+    <footer>
+      <p id="notice" role="status"></p>
+      <div><button id="reset">RESTABLECER</button><button id="save">GUARDAR <kbd>S</kbd></button></div>
+    </footer>
+  </dialog>
 </body>
 </html>

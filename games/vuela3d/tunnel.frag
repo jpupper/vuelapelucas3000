@@ -1,4 +1,7 @@
 uniform vec2 viewport;
+uniform sampler2D kali;
+uniform bool useKali;
+uniform float brightness;
 uniform float roll;
 uniform float distanceTraveled;
 uniform float slow;
@@ -13,6 +16,15 @@ float stripe(float position, float width) {
 void main() {
     vec2 uv = (gl_FragCoord.xy - .5 * viewport) / min(viewport.x, viewport.y);
     float r = max(.002, length(uv));
+    if (useKali) {
+        vec3 art = texture2D(kali, gl_FragCoord.xy / viewport).rgb;
+        float shade = mix(.69,.51,menu) - .19*exp(-95.*(r-.28)*(r-.28));
+        art = mix(art, art.bgr * vec3(.6,1.5,1.2), slow*.52);
+        vec3 bg = vec3(.026,.014,.067) + brightness * art * shade;
+        bg += shock*vec3(.95,.02,.12)*smoothstep(.16,.69,r);
+        gl_FragColor = vec4(bg,1.);
+        return;
+    }
     float depth = 10. / r;
     float a = atan(uv.y, uv.x) - roll;
     float u = (a + .33 * sin(.065 * depth + clock * .23)) / 6.2831853;
@@ -50,6 +62,7 @@ void main() {
     bg += vec3(.1,.3,.69)*exp(-r*16.);
     bg += vec3(.54,.92,1.)*exp(-r*50.);
     bg += vec3(.46,.32,1.)*exp(-abs(uv.y)*230.-abs(uv.x)*10.);
+    bg *= brightness;
     bg = mix(bg, bg.bgr * vec3(.6,1.5,1.2), slow*.52);
     bg *= 1. - .50*smoothstep(.59,1.12,r);
     bg += shock*vec3(.95,.02,.12)*smoothstep(.16,.69,r);
