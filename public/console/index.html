@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100629">
+  <title>VUELA 3000 CONSOLE · 3 en 1</title>
+  <link rel="preload" href="../vuela3000-2/font/upheavtt.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" href="../vuela3000-2/img/personajes/0.PNG">
+  <link rel="stylesheet" href="console.css?v=1">
+  <script defer src="console.js?v=1"></script>
+</head>
+<body data-state="menu">
+  <canvas id="bg" aria-hidden="true"></canvas>
+
+  <!-- PANTALLA SELECTORA CONSOLE -->
+  <main id="menu" aria-label="Selector de juegos Vuela 3000 Console">
+    <header class="top">
+      <a class="chip back" href="../#juegos" aria-label="Volver al sitio de Vuelapelucas 3000">
+        <svg viewBox="0 0 24 24"><path d="M10 4 2 12l8 8M3 12h19"/></svg>
+        <span>VUELA</span>
+      </a>
+      <div class="brand">
+        <span class="eyebrow">ARCADE 3 EN 1 · UN SOLO BOTÓN</span>
+        <h1><span class="t1">VUELAPELUCAS</span> <span class="t2">CONSOLE</span></h1>
+      </div>
+      <div class="tools">
+        <button id="soundBtn" class="chip icon" type="button" aria-label="Silenciar sonidos de consola" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path class="wave" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m-6 0 6-6"/></svg>
+        </button>
+        <button id="fullBtn" class="chip icon" type="button" aria-label="Pantalla completa">
+          <svg viewBox="0 0 24 24"><path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="deck" id="deck" role="listbox" aria-label="Elegí un juego"></section>
+
+    <section class="holdPanel" aria-live="polite">
+      <div class="holdHeader">
+        <span id="selectedLabel">VUELA GAME 1</span>
+        <span id="holdStatus">TOQUE CORTO: CAMBIAR · MANTENÉ 2s: JUGAR</span>
+      </div>
+      <div class="holdTrack">
+        <div id="launchFill" class="holdFill"></div>
+      </div>
+    </section>
+
+    <footer class="legend">
+      <span><kbd>U</kbd> TOQUE: SIGUIENTE JUEGO</span>
+      <span><kbd>U</kbd> MANTENÉ <b>2s</b>: ENTRAR AL JUEGO</span>
+      <span><kbd>U</kbd> MANTENÉ <b>5s</b> EN JUEGO: VOLVER ACÁ</span>
+    </footer>
+  </main>
+
+  <!-- CONTENEDOR DEL JUEGO ACTIVO -->
+  <div id="stageWrap" hidden>
+    <iframe id="stage" title="Juego activo de Vuelapelucas 3000" allow="autoplay; fullscreen"></iframe>
+    <div id="exitOverlay" hidden role="status" aria-live="polite">
+      <div class="exitBox">
+        <span id="exitText">VOLVIENDO A CONSOLE… 5.0s</span>
+        <div class="exitTrack"><div id="exitFill"></div></div>
+      </div>
+    </div>
+    <button id="fallbackExit" type="button" hidden title="Mantené U por 5 segundos para volver a la consola">
+      CONSOLE (<span id="fallbackHint">U 5s</span>)
+    </button>
+  </div>
+</body>
+</html>

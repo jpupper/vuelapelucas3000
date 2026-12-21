@@ -72,6 +72,7 @@ app.use((req, res, next) => {
     "connect-src 'self' blob: https://fullscreencode.com https://vps-4455523-x.dattaweb.com https://res.cloudinary.com https://api.cloudinary.com",
     "media-src 'self' https://res.cloudinary.com https://*.cloudinary.com",
     "worker-src 'self' blob:",
+    "frame-src 'self' https://fullscreencode.com",
     "frame-ancestors 'self' https://fullscreencode.com"
   ].join('; '));
   next();
