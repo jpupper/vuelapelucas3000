@@ -53,8 +53,8 @@ const tabs={
     ['masterVolume','Volumen general',0,1,.01,'%'],
     ['musicVolume','Música',0,1,.01,'%'],
     ['sfxVolume','Efectos',0,1,.01,'%'],
-    'Instrumentos',
-    ...Object.keys(base.audio.tracks).map((k,i)=>['tracks.'+k,['Guitarra a contratiempo','Bajo funk','Acordeón y bronces','Percusión y güiro'][i],0,2,.01,'%']),
+    'Tema y ecualizador',
+    ...Object.keys(base.audio.tracks).map((k,i)=>['tracks.'+k,['Medios / Cuerpo','Graves / Bajo','Tema VP3000 (chiptune)','Brillo / Agudos'][i],0,2,.01,'%']),
     'Sonidos del juego',
     ...Object.keys(base.audio.sfx).map((k,i)=>['sfx.'+k,['Despegue','Giro','Peluca','Golpe','Escudo','Mejora','Bomba','Letras','Final'][i],0,1,.01,'%'])
   ]

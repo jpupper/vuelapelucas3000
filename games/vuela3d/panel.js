@@ -8,7 +8,7 @@ const key='vuela.3d.panel.v1';
 const defaults={
   game:{...base.game,...tuning},
   visual:{gallery:false,intervalArt:25,favorites:backgrounds.slice(1),shader:'Falling Colors',brightness:1,rate:1,quality:75,flyers:1,wigTime:1.35},
-  audio:{...base.audio,musicVolume:.62,tracks:{pad:.9,bass:1,chiptune:.88,bells:.95},sfx:{...base.audio.sfx}}
+  audio:{...base.audio,musicVolume:.68,tracks:{pad:1,bass:1,chiptune:1,bells:1},sfx:{...base.audio.sfx}}
 };
 const profiles={
   Tranqui:{startLives:5,forward:10,progression:.6,police:.12,reach:.54,immunity:1.4,powerupInterval:6},

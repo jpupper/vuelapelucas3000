@@ -1,57 +1,29 @@
-// Motor de audio procedural Funk-Cumbia alegre para VUELA 3000 3D (Web Audio API).
-// 4 pistas mezclables: guitarra a contratiempo (pad), bajo funk (bass),
-// acordeón y bronces (chiptune) y percusión + güiro (bells), más SFX dinámicos.
+// Motor de audio para VUELA 3000 3D (Web Audio API):
+// - Banda sonora principal: vp3000.mp3 (tema chiptune oficial en loop sin cortes),
+//   con velocidad dinámica según el puntaje, efecto cámara lenta y ecualizador de 3 bandas.
+// - Efectos de sonido (SFX) procedurales dinámicos y enérgicos para cada evento del juego.
 
-const CHORDS = [
-  // C6/9 · Am7 · Fmaj7 · G9 (alegre, bailable y con groove funk-cumbia)
-  { root: 65.41, fifth: 98.00, oct: 130.81, pass: 110.00, guitar: [261.63, 329.63, 392.00, 440.00], brass: [523.25, 659.25, 783.99] },
-  { root: 55.00, fifth: 82.41, oct: 110.00, pass: 98.00,  guitar: [220.00, 261.63, 329.63, 392.00], brass: [440.00, 523.25, 659.25] },
-  { root: 87.31, fifth: 130.81, oct: 174.61, pass: 146.83, guitar: [261.63, 329.63, 349.23, 440.00], brass: [523.25, 659.25, 698.46] },
-  { root: 98.00, fifth: 146.83, oct: 196.00, pass: 164.81, guitar: [246.94, 293.66, 349.23, 440.00], brass: [493.88, 587.33, 783.99] }
-];
-
-// Escala alegre en Do Mayor / pentatónica para rachas de pelucas
 const WIG_SCALE = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
-
-// Dos secciones (A: acordeón cumbiero saltarín, B: respuesta sincopada y trinos)
-const LEAD_A = [
-  [523.25, 0, 659.25, 783.99, 0, 880.00, 783.99, 0, 659.25, 0, 783.99, 659.25, 587.33, 0, 523.25, 0],
-  [440.00, 0, 523.25, 659.25, 0, 783.99, 659.25, 0, 523.25, 587.33, 659.25, 0, 523.25, 0, 440.00, 0],
-  [698.46, 0, 659.25, 587.33, 0, 523.25, 587.33, 659.25, 0, 698.46, 880.00, 0, 783.99, 0, 659.25, 0],
-  [783.99, 0, 880.00, 783.99, 659.25, 0, 587.33, 0, 659.25, 783.99, 0, 987.77, 880.00, 783.99, 659.25, 0]
-];
-
-const LEAD_B = [
-  [1046.50, 0, 880.00, 783.99, 0, 659.25, 783.99, 0, 880.00, 0, 1046.50, 0, 880.00, 783.99, 659.25, 0],
-  [880.00, 0, 783.99, 659.25, 0, 523.25, 659.25, 783.99, 0, 880.00, 0, 783.99, 659.25, 0, 523.25, 0],
-  [880.00, 0, 1046.50, 880.00, 0, 698.46, 783.99, 880.00, 0, 1046.50, 1174.66, 0, 1046.50, 880.00, 783.99, 0],
-  [987.77, 0, 1174.66, 987.77, 880.00, 0, 783.99, 0, 880.00, 987.77, 1174.66, 0, 1046.50, 0, 783.99, 0]
-];
-
-// Bajo tumbao cumbiero + síncopa slap-funk: r=raíz, 5=quinta, 8=octava, p=paso, g=ghost
-const BASS_PATTERN = ['r', 0, 0, 'g', 0, 0, '5', 0, 'r', 0, '8', 0, '5', 0, 'p', 'g'];
-
-// Guitarra a contratiempo (skank cumbiero + rasgueo funk muted)
-// 2 = acorde abierto wah, 1 = rasgueo fantasma corto
-const GUITAR_PATTERN = [0, 1, 2, 0, 0, 1, 2, 1, 0, 1, 2, 0, 0, 1, 2, 1];
-
-// Güiro cumbiero: 2 = raspado largo, 1 = raspado corto doble
-const GUIRO_PATTERN = [2, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1];
+const TRACK_URL = 'vp3000.mp3';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// Convierte un slider [0..2] (neutro en 1.0) a dB [-12..+9]
+const eqDb = (val) => {
+  const v = clamp(val ?? 1, 0, 2);
+  return v <= 1 ? (v - 1) * 12 : (v - 1) * 9;
+};
 
 export function createAudio(cfg) {
   let ctx = null;
-  let masterGain = null, compressor = null, sfxGain = null, musicGain = null, musicFilter = null;
-  let guitarBus = null, bassBus = null, leadBus = null, percBus = null;
+  let masterGain = null, compressor = null, sfxGain = null, musicGain = null;
+  let trackGain = null, eqBass = null, eqMid = null, eqHigh = null, musicFilter = null;
   let delayNode = null, delayWet = null;
   let noiseBuffer = null;
 
   let unlocked = false;
-  let scheduler = null;
-  let nextStepTime = 0;
-  let step = 0;
-  let bar = 0;
+  let musicBuffer = null;
+  let musicSource = null;
+  let loadingMusic = false;
   let speed = 1;
   let slowMode = false;
   let menuMode = true;
@@ -60,9 +32,25 @@ export function createAudio(cfg) {
   let lastWigMs = 0;
   let lastWigSfxMs = 0;
 
+  // Precargar los bytes del MP3 en paralelo mientras carga la escena 3D
+  const trackBytes = typeof fetch === 'function'
+    ? fetch(TRACK_URL).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+    : Promise.resolve(null);
+
   function sfxLevel(name) {
     const val = cfg.sfx?.[name];
     return clamp(val ?? 0.85, 0, 1.5);
+  }
+
+  function targetPlaybackRate() {
+    if (slowMode) return 0.72;
+    if (menuMode) return 0.98;
+    return clamp(1 + (speed - 1) * 0.1, 0.95, 1.16);
+  }
+
+  function updatePlaybackRate() {
+    if (!ctx || !musicSource) return;
+    musicSource.playbackRate.setTargetAtTime(targetPlaybackRate(), ctx.currentTime, 0.14);
   }
 
   function ensureContext() {
@@ -73,36 +61,46 @@ export function createAudio(cfg) {
     ctx = new AC();
 
     compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
+    compressor.threshold.value = -13;
     compressor.knee.value = 18;
-    compressor.ratio.value = 5;
+    compressor.ratio.value = 4.5;
     compressor.attack.value = 0.005;
     compressor.release.value = 0.18;
 
     masterGain = ctx.createGain();
     sfxGain = ctx.createGain();
     musicGain = ctx.createGain();
+    trackGain = ctx.createGain();
 
-    guitarBus = ctx.createGain();
-    bassBus = ctx.createGain();
-    leadBus = ctx.createGain();
-    percBus = ctx.createGain();
+    // Ecualizador de 3 bandas sobre el tema chiptune VP3000
+    eqBass = ctx.createBiquadFilter();
+    eqBass.type = 'lowshelf';
+    eqBass.frequency.value = 150;
+
+    eqMid = ctx.createBiquadFilter();
+    eqMid.type = 'peaking';
+    eqMid.frequency.value = 950;
+    eqMid.Q.value = 0.9;
+
+    eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = 'highshelf';
+    eqHigh.frequency.value = 3800;
 
     musicFilter = ctx.createBiquadFilter();
     musicFilter.type = 'lowpass';
-    musicFilter.frequency.value = 2600;
+    musicFilter.frequency.value = 1800;
     musicFilter.Q.value = 0.7;
 
-    // Eco dub-cumbia sutil en estéreo / cinta
+    // Eco sutil para los SFX (pelucas, explosiones, powerups)
     delayNode = ctx.createDelay(1.0);
-    delayNode.delayTime.value = 0.28;
+    delayNode.delayTime.value = 0.27;
     const delayFeedback = ctx.createGain();
     delayFeedback.gain.value = 0.22;
     delayWet = ctx.createGain();
-    delayWet.gain.value = 0.18;
+    delayWet.gain.value = 0.16;
     const delayFilter = ctx.createBiquadFilter();
     delayFilter.type = 'bandpass';
-    delayFilter.frequency.value = 1350;
+    delayFilter.frequency.value = 1400;
     delayFilter.Q.value = 0.7;
 
     delayNode.connect(delayFilter);
@@ -111,11 +109,10 @@ export function createAudio(cfg) {
     delayFilter.connect(delayWet);
     delayWet.connect(masterGain);
 
-    guitarBus.connect(musicFilter);
-    bassBus.connect(musicFilter);
-    leadBus.connect(musicFilter);
-    percBus.connect(musicFilter);
-
+    trackGain.connect(eqBass);
+    eqBass.connect(eqMid);
+    eqMid.connect(eqHigh);
+    eqHigh.connect(musicFilter);
     musicFilter.connect(musicGain);
     musicGain.connect(masterGain);
 
@@ -123,7 +120,7 @@ export function createAudio(cfg) {
     masterGain.connect(compressor);
     compressor.connect(ctx.destination);
 
-    // Buffer de ruido blanco reutilizable para güiro, snare, hi-hats y explosiones
+    // Ruido blanco reutilizable para impactos, explosiones y whooshes
     const len = ctx.sampleRate * 2;
     noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -133,26 +130,60 @@ export function createAudio(cfg) {
     return ctx;
   }
 
+  function startTrackLoop() {
+    if (!ctx || !musicBuffer || musicSource) return;
+    const src = ctx.createBufferSource();
+    src.buffer = musicBuffer;
+    src.loop = true;
+    // Recorte del padding LAME inicial (~31 ms) para loop exacto de 13 compases
+    src.loopStart = Math.min(0.031, Math.max(0, musicBuffer.duration - 0.5));
+    src.loopEnd = musicBuffer.duration;
+    src.playbackRate.value = targetPlaybackRate();
+    src.connect(trackGain);
+    src.start(0, src.loopStart);
+    musicSource = src;
+  }
+
+  function ensureMusicLoaded() {
+    if (!ctx || musicBuffer || loadingMusic) return;
+    loadingMusic = true;
+    trackBytes
+      .then(buf => {
+        if (!buf) return null;
+        return ctx.decodeAudioData(buf.slice(0));
+      })
+      .then(decoded => {
+        if (!decoded) return;
+        musicBuffer = decoded;
+        startTrackLoop();
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingMusic = false;
+      });
+  }
+
   function applyVolumes() {
     if (!ctx) return;
     const now = ctx.currentTime;
     const master = cfg.enabled === false ? 0 : clamp(cfg.masterVolume ?? 0.78, 0, 1);
     const sfx = clamp(cfg.sfxVolume ?? 0.85, 0, 1.5);
-    const music = clamp(cfg.musicVolume ?? 0.58, 0, 1.5);
+    const music = clamp(cfg.musicVolume ?? 0.68, 0, 1.5);
     const t = cfg.tracks || {};
 
     masterGain.gain.setTargetAtTime(master, now, 0.035);
     sfxGain.gain.setTargetAtTime(sfx, now, 0.035);
-    musicGain.gain.setTargetAtTime(music * (menuMode ? 0.8 : 1.0), now, 0.06);
+    musicGain.gain.setTargetAtTime(music * (menuMode ? 0.72 : 1.0), now, 0.06);
 
-    guitarBus.gain.setTargetAtTime(Math.max(0, t.pad ?? 0.9), now, 0.05);
-    bassBus.gain.setTargetAtTime(Math.max(0, t.bass ?? 1.0), now, 0.05);
-    leadBus.gain.setTargetAtTime(Math.max(0, t.chiptune ?? 0.88), now, 0.05);
-    percBus.gain.setTargetAtTime(Math.max(0, t.bells ?? 0.95), now, 0.05);
+    trackGain.gain.setTargetAtTime(clamp(t.chiptune ?? 1, 0, 2), now, 0.05);
+    eqBass.gain.setTargetAtTime(eqDb(t.bass), now, 0.06);
+    eqMid.gain.setTargetAtTime(eqDb(t.pad), now, 0.06);
+    eqHigh.gain.setTargetAtTime(eqDb(t.bells), now, 0.06);
   }
 
   function setSpeed(nextSpeed) {
     speed = clamp(Number(nextSpeed) || 1, 0.5, 2.6);
+    updatePlaybackRate();
   }
 
   function setAmbientMood(isSlow, isMenu) {
@@ -160,10 +191,11 @@ export function createAudio(cfg) {
     menuMode = Boolean(isMenu);
     if (!ctx || !musicFilter) return;
     applyVolumes();
+    updatePlaybackRate();
     const now = ctx.currentTime;
-    const cutoff = slowMode ? 520 : menuMode ? 1750 : 6200;
-    musicFilter.frequency.setTargetAtTime(cutoff, now, 0.16);
-    if (delayWet) delayWet.gain.setTargetAtTime(slowMode ? 0.34 : 0.16, now, 0.18);
+    const cutoff = slowMode ? 540 : menuMode ? 1900 : 18000;
+    musicFilter.frequency.setTargetAtTime(cutoff, now, 0.15);
+    if (delayWet) delayWet.gain.setTargetAtTime(slowMode ? 0.30 : 0.16, now, 0.16);
   }
 
   function canPlay(key) {
@@ -177,351 +209,19 @@ export function createAudio(cfg) {
     return lvl;
   }
 
-  // ==========================================================================
-  // INSTRUMENTOS DE LA BANDA FUNK-CUMBIA
-  // ==========================================================================
-
-  function playGuitarSkank(t, chord, accent) {
-    if ((cfg.tracks?.pad ?? 0) <= 0.001) return;
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.Q.value = accent === 2 ? 2.4 : 3.6;
-    const peakFreq = accent === 2 ? 2550 : 1650;
-    filt.frequency.setValueAtTime(640, t);
-    filt.frequency.exponentialRampToValueAtTime(peakFreq, t + 0.018);
-    filt.frequency.exponentialRampToValueAtTime(820, t + (accent === 2 ? 0.11 : 0.045));
-
-    const env = ctx.createGain();
-    const peak = accent === 2 ? 0.075 : 0.032;
-    const dur = accent === 2 ? 0.125 : 0.048;
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(peak, t + 0.006);
-    env.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-    filt.connect(env);
-    env.connect(guitarBus);
-    if (accent === 2) env.connect(delayNode);
-
-    const notes = accent === 2 ? chord.guitar : chord.guitar.slice(1, 3);
-    notes.forEach((f, idx) => {
-      const o = ctx.createOscillator();
-      o.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
-      o.frequency.setValueAtTime(f * (1 + (idx - 1.5) * 0.0012), t);
-      o.connect(filt);
-      o.start(t + idx * 0.003);
-      o.stop(t + dur + 0.02);
-    });
-  }
-
-  function playFunkBass(t, freq, kind) {
-    if ((cfg.tracks?.bass ?? 0) <= 0.001) return;
-    const ghost = kind === 'g';
-    const slap = kind === '8' || kind === 'p';
-    const dur = ghost ? 0.055 : slap ? 0.15 : 0.21;
-
-    const sub = ctx.createOscillator();
-    const body = ctx.createOscillator();
-    const filt = ctx.createBiquadFilter();
-    const env = ctx.createGain();
-
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(freq, t);
-    body.type = 'sawtooth';
-    body.frequency.setValueAtTime(freq * (slap ? 2 : 1), t);
-
-    filt.type = 'lowpass';
-    filt.Q.value = slap ? 4.2 : 1.8;
-    filt.frequency.setValueAtTime(slap ? 1550 : ghost ? 520 : 880, t);
-    filt.frequency.exponentialRampToValueAtTime(210, t + dur);
-
-    const subG = ctx.createGain();
-    subG.gain.value = ghost ? 0.35 : 0.85;
-    const bodyG = ctx.createGain();
-    bodyG.gain.value = slap ? 0.55 : ghost ? 0.25 : 0.42;
-
-    const peak = ghost ? 0.08 : slap ? 0.17 : 0.20;
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(peak, t + 0.007);
-    env.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-    sub.connect(subG);
-    body.connect(bodyG);
-    subG.connect(filt);
-    bodyG.connect(filt);
-    filt.connect(env);
-    env.connect(bassBus);
-
-    sub.start(t);
-    body.start(t);
-    sub.stop(t + dur + 0.02);
-    body.stop(t + dur + 0.02);
-  }
-
-  function playAccordionNote(t, freq, dur) {
-    if ((cfg.tracks?.chiptune ?? 0) <= 0.001) return;
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(2400, t);
-    filt.frequency.exponentialRampToValueAtTime(1450, t + dur);
-    filt.Q.value = 1.6;
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.082, t + 0.012);
-    env.gain.setValueAtTime(0.068, t + dur * 0.55);
-    env.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-    filt.connect(env);
-    env.connect(leadBus);
-    env.connect(delayNode);
-
-    // Dos lengüetas desafinadas estilo acordeón cumbiero
-    [-6, 6].forEach(cents => {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(freq, t);
-      o.detune.setValueAtTime(cents, t);
-      o.connect(filt);
-      o.start(t);
-      o.stop(t + dur + 0.02);
-    });
-  }
-
-  function playBrassStab(t, notes, dur = 0.14) {
-    if ((cfg.tracks?.chiptune ?? 0) <= 0.001) return;
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(520, t);
-    filt.frequency.exponentialRampToValueAtTime(3200, t + 0.025);
-    filt.frequency.exponentialRampToValueAtTime(1100, t + dur);
-    filt.Q.value = 1.4;
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.068, t + 0.015);
-    env.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-    filt.connect(env);
-    env.connect(leadBus);
-    env.connect(delayNode);
-
-    notes.forEach((f, i) => {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f, t);
-      o.detune.setValueAtTime((i - 1) * 5, t);
-      o.connect(filt);
-      o.start(t);
-      o.stop(t + dur + 0.02);
-    });
-  }
-
-  function playKick(t, accent = 1) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(148, t);
-    o.frequency.exponentialRampToValueAtTime(46, t + 0.095);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.24 * accent, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    o.connect(g);
-    g.connect(percBus);
-    o.start(t);
-    o.stop(t + 0.15);
-  }
-
-  function playSnare(t, accent = 1) {
-    if (noiseBuffer) {
-      const n = ctx.createBufferSource();
-      n.buffer = noiseBuffer;
-      const f = ctx.createBiquadFilter();
-      f.type = 'bandpass';
-      f.frequency.setValueAtTime(1950, t);
-      f.Q.value = 1.1;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11 * accent, t + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
-      n.connect(f);
-      f.connect(g);
-      g.connect(percBus);
-      n.start(t, Math.random(), 0.11);
-    }
-    const tone = ctx.createOscillator();
-    const tg = ctx.createGain();
-    tone.type = 'triangle';
-    tone.frequency.setValueAtTime(220, t);
-    tone.frequency.exponentialRampToValueAtTime(125, t + 0.055);
-    tg.gain.setValueAtTime(0.09 * accent, t);
-    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
-    tone.connect(tg);
-    tg.connect(percBus);
-    tone.start(t);
-    tone.stop(t + 0.07);
-  }
-
-  function playGuiro(t, kind) {
-    if (!noiseBuffer) return;
-    const isLong = kind === 2;
-    const dur = isLong ? 0.095 : 0.042;
-    const n = ctx.createBufferSource();
-    n.buffer = noiseBuffer;
-
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.setValueAtTime(isLong ? 3400 : 4600, t);
-    f.frequency.linearRampToValueAtTime(isLong ? 5200 : 3900, t + dur);
-    f.Q.value = 4.5;
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(isLong ? 0.062 : 0.048, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-    n.connect(f);
-    f.connect(g);
-    g.connect(percBus);
-    n.start(t, Math.random() * 1.2, dur + 0.01);
-  }
-
-  function playConga(t, high) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'triangle';
-    const startF = high ? 370 : 255;
-    o.frequency.setValueAtTime(startF, t);
-    o.frequency.exponentialRampToValueAtTime(startF * 0.72, t + 0.08);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.11, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-    o.connect(g);
-    g.connect(percBus);
-    o.start(t);
-    o.stop(t + 0.12);
-  }
-
-  function playCowbell(t) {
-    const g = ctx.createGain();
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = 1200;
-    f.Q.value = 2.6;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.055, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + 0.075);
-    f.connect(g);
-    g.connect(percBus);
-    [560, 845].forEach(freq => {
-      const o = ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.setValueAtTime(freq, t);
-      o.connect(f);
-      o.start(t);
-      o.stop(t + 0.08);
-    });
-  }
-
-  // ==========================================================================
-  // SECUENCIADOR CON LOOKAHEAD PRECISO
-  // ==========================================================================
-
-  function stepDuration() {
-    // 106 BPM base -> hasta ~128 BPM con el puntaje, 74 BPM en cámara lenta
-    const bpm = slowMode ? 74 : menuMode ? 100 : 106 + (speed - 1) * 15;
-    return 60 / bpm / 4; // semicorchea
-  }
-
-  function scheduleStep(idx, t) {
-    if (cfg.enabled === false || (cfg.musicVolume ?? 0) <= 0.001) return;
-    const chord = CHORDS[bar % CHORDS.length];
-    const sectionB = Math.floor(bar / 4) % 2 === 1;
-    const dur = stepDuration();
-
-    // 1) Guitarra a contratiempo (wah funk-cumbia)
-    const gHit = GUITAR_PATTERN[idx];
-    if (gHit && (!menuMode || gHit === 2)) {
-      playGuitarSkank(t, chord, gHit);
-    }
-
-    // 2) Bajo funk-cumbia (tumbao + slap)
-    const bHit = BASS_PATTERN[idx];
-    if (bHit) {
-      const freq = bHit === 'r' ? chord.root
-        : bHit === '5' ? chord.fifth
-        : bHit === '8' ? chord.oct
-        : bHit === 'p' ? chord.pass
-        : chord.root * 2;
-      playFunkBass(t, freq, bHit);
-    }
-
-    // 3) Acordeón + bronces
-    const leadBar = (sectionB ? LEAD_B : LEAD_A)[bar % 4];
-    const note = leadBar[idx];
-    if (note && (!menuMode || idx % 2 === 0)) {
-      playAccordionNote(t, note, dur * (idx % 4 === 0 ? 1.8 : 1.25));
-    }
-    if (!menuMode && (idx === 0 || idx === 10 || (bar % 4 === 3 && idx === 14))) {
-      playBrassStab(t, chord.brass, idx === 14 ? 0.18 : 0.12);
-    }
-
-    // 4) Percusión + güiro
-    if ((cfg.tracks?.bells ?? 0) > 0.001) {
-      const guiro = GUIRO_PATTERN[idx];
-      if (guiro) playGuiro(t, guiro);
-
-      if (idx === 0 || idx === 4 || idx === 8 || idx === 12) {
-        playKick(t, menuMode ? 0.65 : 1.0);
-      } else if (!menuMode && bar % 2 === 1 && idx === 14) {
-        playKick(t, 0.72);
-      }
-
-      if (!menuMode && (idx === 4 || idx === 12)) {
-        playSnare(t, 0.95);
-      } else if (!menuMode && bar % 4 === 3 && (idx === 13 || idx === 15)) {
-        playSnare(t, 0.65);
-      }
-
-      if (idx === 6 || idx === 14) playConga(t, true);
-      else if (idx === 10 || idx === 15) playConga(t, false);
-
-      if (!menuMode && speed > 1.2 && (idx === 0 || idx === 6 || idx === 12)) {
-        playCowbell(t);
-      }
-    }
-  }
-
-  function tickScheduler() {
-    if (!ctx || ctx.state !== 'running') return;
-    const lookahead = 0.11;
-    if (nextStepTime < ctx.currentTime - 0.15) nextStepTime = ctx.currentTime + 0.02;
-    while (nextStepTime < ctx.currentTime + lookahead) {
-      const swing = (step % 2 === 1) ? stepDuration() * 0.08 : 0;
-      scheduleStep(step, nextStepTime + swing);
-      nextStepTime += stepDuration();
-      step = (step + 1) % 16;
-      if (step === 0) bar = (bar + 1) % 8;
-    }
-  }
-
-  function startMusic() {
-    if (scheduler || !ctx) return;
-    nextStepTime = ctx.currentTime + 0.04;
-    scheduler = setInterval(tickScheduler, 25);
-  }
-
   // Desbloqueo automático al primer gesto del usuario
   function unlock() {
     ensureContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx.resume().then(() => {
-        unlocked = true;
-        startMusic();
-      }).catch(() => {});
-    } else {
+    const begin = () => {
       unlocked = true;
-      startMusic();
+      ensureMusicLoaded();
+      if (musicBuffer && !musicSource) startTrackLoop();
+    };
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(begin).catch(() => {});
+    } else {
+      begin();
     }
   }
   ['pointerdown', 'keydown', 'touchstart'].forEach(ev => {
@@ -529,32 +229,31 @@ export function createAudio(cfg) {
   });
 
   // ==========================================================================
-  // EFECTOS DE SONIDO REDISEÑADOS (DINÁMICOS, PUNCHY Y MUSICALES)
+  // EFECTOS DE SONIDO DINÁMICOS (ARCADE CHIPTUNE + PUNCH)
   // ==========================================================================
 
   function playGameStart() {
     const lvl = canPlay('gameStart');
     if (!lvl) return;
     const now = ctx.currentTime;
-    // Fanfarria funky-cumbia ascendente con bronces + güiro de arranque
     const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
     notes.forEach((f, i) => {
-      const t = now + i * 0.055;
+      const t = now + i * 0.052;
       const o1 = ctx.createOscillator();
       const o2 = ctx.createOscillator();
       const filt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o1.type = 'sawtooth';
+      o1.type = 'square';
       o2.type = 'triangle';
       o1.frequency.setValueAtTime(f, t);
       o2.frequency.setValueAtTime(f * 0.5, t);
       filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(900, t);
-      filt.frequency.exponentialRampToValueAtTime(3600, t + 0.03);
-      filt.frequency.exponentialRampToValueAtTime(1400, t + 0.32);
+      filt.frequency.setValueAtTime(1200, t);
+      filt.frequency.exponentialRampToValueAtTime(3800, t + 0.03);
+      filt.frequency.exponentialRampToValueAtTime(1400, t + 0.30);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.15 * lvl, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + (i === notes.length - 1 ? 0.45 : 0.2));
+      g.gain.linearRampToValueAtTime(0.13 * lvl, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (i === notes.length - 1 ? 0.42 : 0.18));
       o1.connect(filt);
       o2.connect(filt);
       filt.connect(g);
@@ -562,8 +261,8 @@ export function createAudio(cfg) {
       g.connect(delayNode);
       o1.start(t);
       o2.start(t);
-      o1.stop(t + 0.48);
-      o2.stop(t + 0.48);
+      o1.stop(t + 0.45);
+      o2.stop(t + 0.45);
     });
   }
 
@@ -573,36 +272,35 @@ export function createAudio(cfg) {
     const now = ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
 
-    // Slap-whoosh rápido y elástico que no satura al tocar seguido
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(210 * jitter, now);
-    o.frequency.exponentialRampToValueAtTime(480 * jitter, now + 0.065);
+    o.frequency.setValueAtTime(220 * jitter, now);
+    o.frequency.exponentialRampToValueAtTime(510 * jitter, now + 0.062);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.12 * lvl, now + 0.007);
-    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+    g.gain.linearRampToValueAtTime(0.11 * lvl, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
     o.connect(g);
     g.connect(sfxGain);
     o.start(now);
-    o.stop(now + 0.09);
+    o.stop(now + 0.085);
 
     if (noiseBuffer) {
       const n = ctx.createBufferSource();
       n.buffer = noiseBuffer;
       const f = ctx.createBiquadFilter();
       f.type = 'bandpass';
-      f.frequency.setValueAtTime(1500 * jitter, now);
-      f.frequency.exponentialRampToValueAtTime(3200 * jitter, now + 0.05);
+      f.frequency.setValueAtTime(1600 * jitter, now);
+      f.frequency.exponentialRampToValueAtTime(3400 * jitter, now + 0.048);
       f.Q.value = 2.6;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(0.045 * lvl, now + 0.006);
-      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+      ng.gain.linearRampToValueAtTime(0.04 * lvl, now + 0.005);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
       n.connect(f);
       f.connect(ng);
       ng.connect(sfxGain);
-      n.start(now, Math.random(), 0.06);
+      n.start(now, Math.random(), 0.055);
     }
   }
 
@@ -620,54 +318,50 @@ export function createAudio(cfg) {
     const now = ctx.currentTime;
     const pitch = WIG_SCALE[wigStreak];
 
-    // Pop elástico estilo cuica/boing alegre
     const pop = ctx.createOscillator();
     const popG = ctx.createGain();
     pop.type = 'sine';
-    pop.frequency.setValueAtTime(290, now);
-    pop.frequency.exponentialRampToValueAtTime(980, now + 0.075);
+    pop.frequency.setValueAtTime(300, now);
+    pop.frequency.exponentialRampToValueAtTime(980, now + 0.072);
     popG.gain.setValueAtTime(0.0001, now);
-    popG.gain.linearRampToValueAtTime(0.18 * lvl, now + 0.008);
+    popG.gain.linearRampToValueAtTime(0.17 * lvl, now + 0.008);
     popG.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
     pop.connect(popG);
     popG.connect(sfxGain);
     pop.start(now);
     pop.stop(now + 0.12);
 
-    // Acorde clavinet/marimba brillante en racha
     [pitch, pitch * 1.25].forEach((f, idx) => {
       const t = now + 0.02 + idx * 0.018;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = idx === 0 ? 'triangle' : 'sawtooth';
+      o.type = idx === 0 ? 'square' : 'triangle';
       o.frequency.setValueAtTime(f, t);
       flt.type = 'lowpass';
       flt.frequency.setValueAtTime(3400, t);
-      flt.frequency.exponentialRampToValueAtTime(900, t + 0.22);
+      flt.frequency.exponentialRampToValueAtTime(1000, t + 0.22);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime((idx === 0 ? 0.15 : 0.07) * lvl, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.26);
+      g.gain.linearRampToValueAtTime((idx === 0 ? 0.11 : 0.09) * lvl, t + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.25);
       o.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.28);
+      o.stop(t + 0.27);
     });
   }
 
-  // Explosión triunfal + bronce funk (+200 por escudo o peluca teledirigida)
   function playBlast() {
     const lvl = canPlay('bomba');
     if (!lvl) return;
     const now = ctx.currentTime;
 
-    // Sub punch explosivo
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.setValueAtTime(165, now);
     sub.frequency.exponentialRampToValueAtTime(34, now + 0.34);
     subG.gain.setValueAtTime(0.0001, now);
     subG.gain.linearRampToValueAtTime(0.36 * lvl, now + 0.008);
@@ -677,7 +371,6 @@ export function createAudio(cfg) {
     sub.start(now);
     sub.stop(now + 0.40);
 
-    // Estallido crujiente de ruido
     if (noiseBuffer) {
       const n = ctx.createBufferSource();
       n.buffer = noiseBuffer;
@@ -694,19 +387,43 @@ export function createAudio(cfg) {
       n.start(now, Math.random() * 0.8, 0.36);
     }
 
-    // Golpe triunfal de bronces funky (C5 - E5 - G5 - C6)
     [523.25, 659.25, 783.99, 1046.50].forEach((fr, i) => {
-      const t = now + 0.03 + i * 0.025;
+      const t = now + 0.025 + i * 0.024;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = 'sawtooth';
+      o.type = 'square';
       o.frequency.setValueAtTime(fr, t);
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(3800, t);
+      flt.frequency.setValueAtTime(3600, t);
       flt.frequency.exponentialRampToValueAtTime(1200, t + 0.28);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11 * lvl, t + 0.01);
+      g.gain.linearRampToValueAtTime(0.095 * lvl, t + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.30);
+      o.connect(flt);
+      flt.connect(g);
+      g.connect(sfxGain);
+      g.connect(delayNode);
+      o.start(t);
+      o.stop(t + 0.33);
+    });
+  }
+
+  function playCombo() {
+    const lvl = canPlay('powerup');
+    if (!lvl) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51].forEach((fr, i) => {
+      const t = now + i * 0.042;
+      const o = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o.type = 'square';
+      o.frequency.setValueAtTime(fr, t);
+      flt.type = 'lowpass';
+      flt.frequency.value = 3000;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.10 * lvl, t + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0008, t + 0.32);
       o.connect(flt);
       flt.connect(g);
@@ -717,37 +434,11 @@ export function createAudio(cfg) {
     });
   }
 
-  function playCombo() {
-    const lvl = canPlay('powerup');
-    if (!lvl) return;
-    const now = ctx.currentTime;
-    [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51].forEach((fr, i) => {
-      const t = now + i * 0.045;
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(fr, t);
-      const flt = ctx.createBiquadFilter();
-      flt.type = 'lowpass';
-      flt.frequency.value = 3200;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.12 * lvl, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.35);
-      o.connect(flt);
-      flt.connect(g);
-      g.connect(sfxGain);
-      g.connect(delayNode);
-      o.start(t);
-      o.stop(t + 0.38);
-    });
-  }
-
   function playPoliceHit() {
     const lvl = canPlay('policeHit');
     if (!lvl) return;
     const now = ctx.currentTime;
 
-    // Impacto grave + bocinazo disonante estilo sirena caída
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = 'triangle';
@@ -766,7 +457,7 @@ export function createAudio(cfg) {
     filt.frequency.exponentialRampToValueAtTime(180, now + 0.28);
     filt.Q.value = 3.5;
     const bg = ctx.createGain();
-    bg.gain.setValueAtTime(0.17 * lvl, now);
+    bg.gain.setValueAtTime(0.16 * lvl, now);
     bg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
     [155.56, 164.81].forEach(f => {
       const o = ctx.createOscillator();
@@ -825,7 +516,6 @@ export function createAudio(cfg) {
     const now = ctx.currentTime;
 
     if (isBomb) {
-      // Mega explosión funk-cumbia con sub profundo y brass en cascada
       const boom = ctx.createOscillator();
       const boomG = ctx.createGain();
       boom.type = 'sine';
@@ -858,27 +548,26 @@ export function createAudio(cfg) {
       [523.25, 659.25, 783.99, 1046.50, 1318.51].forEach((fr, i) => {
         const t = now + 0.06 + i * 0.035;
         const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.type = 'sawtooth';
-        o.frequency.setValueAtTime(fr, t);
         const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(fr, t);
         flt.type = 'lowpass';
         flt.frequency.value = 2800;
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.11 * lvl, t + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.42);
+        g.gain.linearRampToValueAtTime(0.095 * lvl, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + 0.40);
         o.connect(flt);
         flt.connect(g);
         g.connect(sfxGain);
         g.connect(delayNode);
         o.start(t);
-        o.stop(t + 0.45);
+        o.stop(t + 0.43);
       });
       return;
     }
 
     if (kind === 'slowmode') {
-      // Bajada dub/tape-stop psicodélica
       [783.99, 659.25, 523.25, 392.00].forEach((fr, i) => {
         const t = now + i * 0.065;
         const o = ctx.createOscillator();
@@ -903,7 +592,6 @@ export function createAudio(cfg) {
       return;
     }
 
-    // Arpegios funk-cumbia brillantes diferenciados para vida / escudo / imán
     const seq = kind === 'vida'
       ? [523.25, 659.25, 783.99, 1046.50, 1318.51]
       : kind === 'escudo'
@@ -911,25 +599,25 @@ export function createAudio(cfg) {
       : [392.00, 523.25, 659.25, 880.00, 1174.66];
 
     seq.forEach((fr, i) => {
-      const t = now + i * 0.042;
+      const t = now + i * 0.04;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = kind === 'escudo' ? 'triangle' : 'sawtooth';
+      o.type = kind === 'escudo' ? 'triangle' : 'square';
       o.frequency.setValueAtTime(kind === 'iman' ? fr * 0.88 : fr, t);
       o.frequency.exponentialRampToValueAtTime(fr * 1.02, t + 0.14);
       flt.type = 'lowpass';
-      flt.frequency.setValueAtTime(3600, t);
+      flt.frequency.setValueAtTime(3400, t);
       flt.frequency.exponentialRampToValueAtTime(1100, t + 0.3);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.13 * lvl, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+      g.gain.linearRampToValueAtTime(0.105 * lvl, t + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.32);
       o.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.36);
+      o.stop(t + 0.35);
     });
   }
 
@@ -942,19 +630,19 @@ export function createAudio(cfg) {
     const o = ctx.createOscillator();
     const f = ctx.createBiquadFilter();
     const g = ctx.createGain();
-    o.type = 'sawtooth';
+    o.type = 'square';
     o.frequency.setValueAtTime(freq, now);
     o.frequency.exponentialRampToValueAtTime(freq * 1.08, now + 0.04);
     f.type = 'lowpass';
-    f.frequency.value = 2400;
+    f.frequency.value = 2200;
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.11 * lvl, now + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.07);
+    g.gain.linearRampToValueAtTime(0.095 * lvl, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.068);
     o.connect(f);
     f.connect(g);
     g.connect(sfxGain);
     o.start(now);
-    o.stop(now + 0.08);
+    o.stop(now + 0.075);
   }
 
   function playLetterLock(isFinal) {
@@ -963,16 +651,16 @@ export function createAudio(cfg) {
     const now = ctx.currentTime;
     const notes = isFinal ? [523.25, 659.25, 783.99, 1046.50, 1318.51] : [523.25, 783.99];
     notes.forEach((fr, i) => {
-      const t = now + i * 0.05;
+      const t = now + i * 0.048;
       const o = ctx.createOscillator();
       const f = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = 'sawtooth';
+      o.type = 'square';
       o.frequency.setValueAtTime(fr, t);
       f.type = 'lowpass';
-      f.frequency.value = 2800;
+      f.frequency.value = 2600;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11 * lvl, t + 0.008);
+      g.gain.linearRampToValueAtTime(0.095 * lvl, t + 0.007);
       g.gain.exponentialRampToValueAtTime(0.0008, t + (isFinal ? 0.34 : 0.14));
       o.connect(f);
       f.connect(g);
@@ -987,27 +675,26 @@ export function createAudio(cfg) {
     const lvl = canPlay('gameOver');
     if (!lvl) return;
     const now = ctx.currentTime;
-    // Cadencia funk-cumbia descendente con remate juguetón
     [523.25, 493.88, 440.00, 392.00, 261.63].forEach((f, idx) => {
       const t = now + idx * 0.11;
       const o = ctx.createOscillator();
       const flt = ctx.createBiquadFilter();
       const g = ctx.createGain();
-      o.type = 'sawtooth';
+      o.type = 'square';
       o.frequency.setValueAtTime(f, t);
       o.frequency.exponentialRampToValueAtTime(f * 0.93, t + 0.28);
       flt.type = 'lowpass';
       flt.frequency.setValueAtTime(2000, t);
       flt.frequency.exponentialRampToValueAtTime(600, t + 0.32);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.14 * lvl, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + (idx === 4 ? 0.52 : 0.26));
+      g.gain.linearRampToValueAtTime(0.11 * lvl, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (idx === 4 ? 0.50 : 0.25));
       o.connect(flt);
       flt.connect(g);
       g.connect(sfxGain);
       g.connect(delayNode);
       o.start(t);
-      o.stop(t + 0.55);
+      o.stop(t + 0.54);
     });
   }
 
